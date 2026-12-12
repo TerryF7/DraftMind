@@ -73,11 +73,27 @@ def _write(path, model, fingerprint, replies):
     Path(out.name).replace(path)
 
 
-async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None):
+class Workbench:
+    digest = staticmethod(key)
+
+    @staticmethod
+    def read(task, data):
+        reply = Reply.model_validate(data)
+        if (reply.status == "ok" and not valid_list(reply.ids, task.case.frequency)
+                or reply.status != "ok" and reply.ids):
+            raise ValueError("缓存中的回答与候选或状态不符")
+        return reply
+
+    @staticmethod
+    async def ask(task, connection):
+        return await answer(task.case.context, connection)
+
+
+async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None, protocol=Workbench):
     """同一批次只补缺失请求，已记录的失败不能重抽。离线复算要求完整批次。"""
     if not 1 <= jobs <= 8 or (limit is not None and limit < 1):
         raise ValueError("并发数必须在 1–8 之间，请求数必须为正")
-    plan = {key(task): task for task in tasks}
+    plan = {protocol.digest(task): task for task in tasks}
     if not plan or len(plan) != len(tasks):
         raise ValueError("题目为空或重复")
     fingerprint = hashlib.sha256("".join(sorted(plan)).encode()).hexdigest()
@@ -89,11 +105,7 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
             raise ValueError("批次局面或提示已改变，请换用新批次")
         model = cache["model"]
         for k, data in cache["responses"].items():
-            reply = Reply.model_validate(data)
-            if (reply.status == "ok" and not valid_list(reply.ids, plan[k].case.frequency)
-                    or reply.status != "ok" and reply.ids):
-                raise ValueError("缓存中的回答与候选或状态不符")
-            replies[k] = reply
+            replies[k] = protocol.read(plan[k], data)
 
     remaining = [k for k in plan if k not in replies]
     if remaining and not live:
@@ -111,7 +123,7 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
                 replies[k] = Reply(status="interrupted", ids=[], ms=None)
                 _write(path, model, fingerprint, replies)
                 selected = configure(plan[k], connection) if configure else connection
-                reply = await answer(plan[k].case.context, selected)
+                reply = await protocol.ask(plan[k], selected)
                 replies[k] = reply
                 _write(path, model, fingerprint, replies)
 

@@ -88,3 +88,15 @@ uv run --locked python -m assessment.budget --run limit-dev --live
 ```
 
 仅在开发集对同一局面各请求一次 1,200 和 2,400 tokens 上限的自动分析，题目、提示和本机连接相同。顺序由局面哈希决定，计量请求耗时及产出可用名单的比例。适配器只在此诊断命令内生效。默认工作台和正式评估继续使用原设置。
+
+## 证据读取和弃答
+
+```bash
+uv run --locked python -m assessment.evidence
+uv run --locked python -m assessment.evidence --split development --run evidence-dev --live
+uv run --locked python -m assessment.evidence --split finals --run evidence-finals --live
+```
+
+这是评估用的独立结构化测验。每题给出模拟红方四人、参考分路、一个指定队友以及候选与该队友的共同出场和总出场次数。模型须按明确的历史偏好规则选择并照录四项计数，依据不足时全部填空。使用现有连接与结构化输出接口，最大输出 2,400 tokens，不调用工作台的自由文本分析。仅保存选择、计数和请求状态等复算字段。
+
+`decision` 报原题选择或弃答正确率，`cited` 只在有唯一解的原题检查选择及四个数字，`changed_both` 要求交换统计前后都正确，`missing_abstain` 检验撤去关键证据会否正确弃答，`complete` 要求三题全部完成。正式集的交换题和缺失题是从留出局面构造的合成对照。此项区分按题内证据回答与固定偏好，不能判定自然语言战术解释的全部事实。

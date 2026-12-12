@@ -10,7 +10,7 @@ from .cohorts import connect
 from .estimates import interval
 from .objectives import finishers
 from .probes import experiments
-from .responses import Reply, collect, journal_path, key
+from .responses import Reply, Workbench, collect, journal_path, key
 
 
 def synthetic(tasks, policy):
@@ -107,7 +107,7 @@ def arguments(description):
     return args
 
 
-def execute(tasks, excluded, args, control_fn, report_fn, *, configure=None):
+def execute(tasks, excluded, args, control_fn, report_fn, *, configure=None, protocol=Workbench):
     result = {
         "split": args.split, "scheduled": dict(Counter(t.label for t in tasks)),
         "excluded": dict(Counter(excluded.values())),
@@ -116,7 +116,8 @@ def execute(tasks, excluded, args, control_fn, report_fn, *, configure=None):
         result["controls"] = control_fn(tasks)
     else:
         metadata, replies = asyncio.run(collect(tasks, journal_path(args.run), live=args.live,
-                                                limit=args.limit, jobs=args.jobs, configure=configure))
+                                                limit=args.limit, jobs=args.jobs, configure=configure,
+                                                protocol=protocol))
         result["calls"] = metadata
         if len(tasks) == len(replies):
             result.update(report_fn(tasks, replies))
