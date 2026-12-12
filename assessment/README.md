@@ -224,3 +224,7 @@ uv run --locked python -m assessment.information --split replication --run info-
 ## 跨局禁用证据复查
 
 `uv run --locked python -m assessment.audit --include-replication` 同时核对开发、年度总决赛和双日复查。每个窗口的 `pool_issues` 分列参考与目标期内缺 Ban 的 `partial_bans` 和指向对方既往消耗的 `ban_against_spent`。选人冲突直接停止。仅禁用存疑时，保留独立核对过的 Pick 来追踪后续消耗。目标局有上述问题时，依赖完整禁选的评估拒绝评分。
+
+## 全位置偏好评分
+
+运行 `uv run --locked python -m assessment.open_pool --split finals`，可改用 `development` 或 `replication`。实验 36 对每局双方各遮一名英雄，遍历十个位置。参考期未出场的英雄合并为一个类别，无法比较该类别内部的排序。`calibration` 给出每个窗口的参考期逐场留出统计和排除的禁用异常。`lane_gain` 为增加分路后的对数损失改善，`pair_gain` 为在分路基础上加搭档的改善，后缀 `_brier` 表示用多类别平方误差计算，后缀 `_other` 表示分配给未见类别的平均概率。
