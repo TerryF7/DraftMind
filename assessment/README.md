@@ -270,3 +270,7 @@ uv run --locked python -m assessment.density --split finals --run counts-finals 
 ## 参考比赛日敏感性
 
 `uv run --locked python -m assessment.horizon --split finals` 在相同目标局上逐日缩短参考期。也支持 `development` 和 `replication`。`inside` 统计实际选择在池内的位置，`eligible` 另要求有替代者。`gain` 在所有位置衡量加搭档相对分路热度的改善，`full_gain_difference` 是完整窗口和该窗口的改善之差。`allies` 与 `popularity` 固定该窗口候选，仅比较更换计数后在同一批可比位置上的对数损失差。
+
+## 等长名单复查
+
+实验 41 可用 `uv run --locked python -m assessment.lengths --split finals --panel panel-finals` 或 `uv run --locked python -m assessment.lengths --split finals --density counts-finals` 离线复算。开发集换成对应划分及批次。每个对照只用两组都成功且能评分的题。`native_gain` 为完整回答的排序差，`equal_gain` 为同题截至较短长度后的差，`over_rule` 比较后者中的第二组与重新挑选的等长规则名单。
