@@ -50,6 +50,7 @@ def test_membership_drift_late_evidence_and_duplicate_windows_are_rejected(monke
     original = data.table
     with closing(data.connect()) as db:
         for field, value, reason in [("membership_sha256", "bad", "参赛小局"),
+                                     ("target_overlaps", "a/b", "目标场次重叠"),
                                      ("reference_end", "2026-10-10 17:00:00", "重叠")]:
             rows = original("calendar.csv")
             rows[-1][field] = value

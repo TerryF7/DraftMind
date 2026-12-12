@@ -4,7 +4,7 @@ import csv
 import hashlib
 import json
 import sqlite3
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -48,6 +48,7 @@ class Cohort:
     stage: str
     reference: tuple[Game, ...]
     target: tuple[Game, ...]
+    overlaps: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def key(self):
@@ -133,7 +134,7 @@ def verify_source(snapshot, cohort, record):
     expected = [(record[k], record[k + "_id"]) for k in ("patch", "next_patch")]
     if [tuple(r) for r in changes] != expected:
         raise ValueError(f"{cohort.key} 国服公告有变化")
-    ends = []
+    ends, target_ends = [], {}
     reference = {g.id for g in cohort.reference}
     for game in cohort.reference + cohort.target:
         row = snapshot.execute("""
@@ -146,8 +147,14 @@ def verify_source(snapshot, cohort, record):
             raise ValueError(f"{game.id} 需要重新核对版本和赛程")
         if game.id in reference:
             ends.append(row[0])
+        else:
+            target_ends[game.match] = row[0]
     if max(ends) != record["reference_end"]:
         raise ValueError(f"{cohort.key} 完赛时间有变化")
+    starts = {g.match: g.start for g in cohort.target}
+    overlaps = {(a, b) for a in starts for b in starts if starts[a] < starts[b] <= target_ends[a]}
+    if overlaps != cohort.overlaps:
+        raise ValueError(f"{cohort.key} 目标场次的重叠关系有变化")
 
 
 def cohorts(db, split=None, snapshot=None):
@@ -167,6 +174,12 @@ def cohorts(db, split=None, snapshot=None):
             raise ValueError("参赛小局或时序已变化，请重新审计")
         if not group.reference[-1].start < record["reference_end"] < group.target[0].start:
             raise ValueError("参考场次与目标期重叠")
+        starts = {g.match: g.start for g in group.target}
+        overlaps = frozenset(tuple(item.split("/")) for item in record["target_overlaps"].split())
+        if any(len(pair) != 2 or not set(pair) <= starts.keys() or starts[pair[0]] >= starts[pair[1]]
+               for pair in overlaps):
+            raise ValueError("目标场次重叠记录与赛程不符")
+        group = replace(group, overlaps=overlaps)
         matches = {g.match for g in group.reference + group.target}
         if seen & matches:
             raise ValueError("同一场系列赛重复进入窗口")

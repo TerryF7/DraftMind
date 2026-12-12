@@ -158,15 +158,16 @@ def summary(rows):
     return stats
 
 
-def evaluate(db, split):
+def evaluate(db, split, *, pairs=None):
     batches = cohorts(db, split)
     audit.verify_evidence(db, batches)
     rows, skipped = [], []
     for b in batches:
         sim = Simulation.from_batch(db, b)
         weights = dict(zip(sim.arena.ids, sim.arena.weights, strict=True))
-        frozen = [(q, decision(sim, q, weights)) for q in opportunities(db, b, sim)]
-        target = labels(db, [b])
+        frozen = [(q, decision(sim, q, weights)) for q in opportunities(db, b, sim)
+                  if pairs is None or q.board.game.match in pairs]
+        target = labels(db, [b], pairs=pairs)
         for q, forecast in frozen:
             g = q.board.game
             _, peers, size = target[g.match]

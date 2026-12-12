@@ -28,28 +28,36 @@ def residuals(scores, moves, side, size):
     return {**gaps, **{p + "_gain": gaps["hot"] - gaps[p] for p in ("rollout", "uct", "exact")}}
 
 
-def labels(db, batches):
+def labels(db, batches, *, pairs=None):
     result = {}
     for b in batches:
         by_match = {}
         for g in b.target:
             by_match.setdefault(g.match, Counter()).update(h for side in draft(db, g.id).picks for h in side)
         for mid in by_match:
-            peers = sum((v for k, v in by_match.items() if k != mid), Counter())
-            result[mid] = b.key, peers, sum(g.match != mid for g in b.target)
+            if pairs is None:
+                selected = by_match.keys() - {mid}
+            elif mid in pairs:
+                selected = {pairs[mid]}
+                if not selected <= by_match.keys() or not selected.isdisjoint(pairs):
+                    raise ValueError("复核场必须与出题场分离且在同一窗口")
+            else:
+                continue
+            peers = sum((v for k, v in by_match.items() if k in selected), Counter())
+            result[mid] = b.key, peers, sum(g.match in selected for g in b.target)
     return result
 
 
-def assess(db, split, turn):
+def assess(db, split, turn, *, pairs=None):
     frozen = []
     for case, arena, pos, values in boards(db, split, turn):
-        if not values:
+        if not values or (pairs is not None and case.game.match not in pairs):
             continue
         seed = f"end/0/{case.game.id}/{turn}"
         moves = decisions(arena, pos, values, seed)
         forced = any(abs(x) == arena.failure for x in values.values())
         frozen.append((case, arena, sign(pos), moves, forced))
-    counts = labels(db, cohorts(db, split))
+    counts = labels(db, cohorts(db, split), pairs=pairs)
     rows, forced_games, missing = [], 0, 0
     for case, arena, side, moves, forced in frozen:
         g = case.game
