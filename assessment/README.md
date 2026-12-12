@@ -176,3 +176,12 @@ uv run --locked python -m assessment.information --split finals --run info-final
 ```
 
 实验 24 复用末选题，限定可补位池并要求按职业选择偏好排序。每局分别提供局面、追加热度、再追加搭档频数。只发脱敏题面，三组提示相同，独立于工作台请求。无 `--run` 时检查候选一致性。复算完整本机批次时去掉 `--live`。成绩只在有可核对的隐藏英雄且三组都成功的题上配对。`both_gain` 为完整证据相对仅给局面的增量，`partner_gain` 为补充搭档数的增量，`vs_rule` 为相对使用同样数字的简单规则的差额。`fallback_gain` 额外在所有可评题上将失败视为全名单平手。
+
+## 双方选择空间
+
+```bash
+uv run --locked python -m assessment.frontier --split development
+uv run --locked python -m assessment.frontier --split finals --ban ban-finals --reserve reserve-finals
+```
+
+同时检查第 16 手与第 17 手的双方池，按实验 26 判断替代动作能否在至少一项更好且另一项不差。第 16 手比较双方可完成的组合，第 17 手同时考虑对手损失和己方最少剩余选择。`nontrivial` 只统计在两个都能直接压缩对手的选择之间可区分优劣的局面。可分别指定实验 11 和 19 的默认上限批次，仅作离线复算。`measured` 是与原批次相交的题数，`delivered` 包括失败，`on_valid` 只比较有效题。选择空间按数量比较，无法代表每个组合的战术价值。
