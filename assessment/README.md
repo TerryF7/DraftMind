@@ -69,3 +69,13 @@ uv run --locked python -m assessment.double --split finals --run double-finals -
 ```
 
 蓝方有三名已选英雄时，对全池枚举能补足五路且符合形态互斥的无序英雄对。第 18 手只有第一名被采纳。若仍有可行搭档，更新阵容、占用和候选，再发起第 19 手。第一个请求失败或没有可行搭档的局直接计零，不再产生第二次调用。一个批次有两个本地结果文件，后缀为 `-18` 和 `-19`，两阶段合计受 `--limit` 约束。复算时移除 `--live`。主要指标 `overall.completed` 使用全部合格题作分母。
+
+## 蓝方末禁
+
+```bash
+uv run --locked python -m assessment.denial
+uv run --locked python -m assessment.denial --split development --run ban-dev --live
+uv run --locked python -m assessment.denial --split finals --run ban-finals --live
+```
+
+模拟第 16 手。枚举红方已有三人时仍能补齐五路的英雄对，复核蓝方首个禁用建议直接删去的对数。主要指标 `overall.pressure` 是平均删除比例，`gap_only` 是从至少能配成一对的英雄中均匀选择的期望。它只看对手当下的组合空间，不假设对手偏好、后续抢选或保护己方的收益。
