@@ -21,7 +21,8 @@
 | `bpmind/` | 本机 AI 问答与自动分析服务（FastAPI + CLI） |
 | `data/` | KPL 发布数据，包含 `kpl-data.sqlite3`（发布库）、`kpl-data.jsonl`（RAG 语料）与 `kpl-data.md`（覆盖统计与样例） |
 | `data/kpl_dataset/` | 数据集工具包：`sources/` 抓腾讯接口，`snapshot/` 构建离线分析快照，`release/` 增量更新发布包 |
-| `tests/bpmind/`、`tests/kpl_dataset/` | 后端应用测试与数据集测试 |
+| `assessment/` | KPL 时间窗口审计、阵容结构检查、模拟推荐评估与离线复算 |
+| `tests/` | 后端、数据集与评估测试 |
 
 ## 快速开始
 
@@ -69,6 +70,12 @@ uv run --locked python -m data.kpl_dataset update
 ```
 
 脚本会保留已收录的比赛和历史录像核验，同步更新 `data/` 下的 SQLite、JSONL、赛事覆盖表和最近一局样例。如果本地已有这三个发布文件和接口响应归档，可以加 `--offline` 离线执行增量更新，或用 `--archive` 指定归档路径。
+
+## KPL 评估
+
+在仓库根目录运行 `uv run --locked python -m assessment --split finals`，离线查看发布库校验、分组、阵容结构、模拟任务基线及参考期敏感性。开发回溯使用 2026 年春夏常规赛，正式留出使用年度总决赛擂台赛的 35 局。详细数据审计用 `uv run --locked python -m assessment.audit`。
+
+推荐评估覆盖补位、连续双选、末禁、末选空间和结构化证据核对。模拟题使用已核实的禁选集合，不假设已知真实手序。只有单项命令显式启用 `--live` 时才会调用本机配置的模型。详见[评估协议](assessment/README.md)和[验证结果](assessment/results.md)。
 
 ## 测试与构建
 
