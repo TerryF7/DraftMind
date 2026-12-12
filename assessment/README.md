@@ -256,3 +256,7 @@ uv run --locked python -m assessment.shortlist --split finals --panel panel-fina
 ## 战队依赖检查
 
 `uv run --locked python -m assessment.cold_start --split finals` 复算实验 38。可改为 `development` 或 `replication`。移除当前双方所有参考系列赛，以场数和局数相同的其他删除组作对照。`cold` 是所有目标局移除双方后搭档相对分路热度的改善。`cold_matched`、`other` 与 `team_gap` 只用存在等量对照的局面。`by_seen` 按当局十人中在原参考期有同队记录的人数分层。后缀 `_windows` 表示改用整个窗口重采样，只有一个窗口时不输出区间。
+
+## 参考比赛日敏感性
+
+`uv run --locked python -m assessment.horizon --split finals` 在相同目标局上逐日缩短参考期。也支持 `development` 和 `replication`。`inside` 统计实际选择在池内的位置，`eligible` 另要求有替代者。`gain` 在所有位置衡量加搭档相对分路热度的改善，`full_gain_difference` 是完整窗口和该窗口的改善之差。`allies` 与 `popularity` 固定该窗口候选，仅比较更换计数后在同一批可比位置上的对数损失差。
