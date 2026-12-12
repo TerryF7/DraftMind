@@ -237,6 +237,16 @@ uv run --locked python -m assessment.panel --split finals --run panel-finals --l
 
 `overall` 统计全体，`supported` 只统计检索结果至少提到一个可补位候选的子集。`arms` 各组单独计分，`paired` 在同局做差。`valid` 是有效交付，`completion` 是首选能补位的全题比例，`rank` 限定可核对被遮选择的有效回答，`fallback` 在可核对的题上对失败按全员并列记 50%。`ms` 统计从调用分析入口起到成功或失败的毫秒数。
 
+## 名单选择与内部排序
+
+```bash
+uv run --locked python -m assessment.shortlist --split finals --pick pick-finals
+uv run --locked python -m assessment.shortlist --split finals --information info-finals
+uv run --locked python -m assessment.shortlist --split finals --panel panel-finals
+```
+
+实验 35 只复算本机批次，每次选一个来源。可换用开发集或对应的双日复查排序批次。只比较有可核对答案且服务成功的题，配对要求双方均成功。`selection` 是保留同一名单、随机排序后的期望一致率减去 50%，`ordering` 为模型原序超过这个期望的部分。`ceiling` 使用评估标签估计固定名单的最好重排，仅用于诊断。`reranked` 仅用参考统计重排，`full_rule` 从全部可补位候选里按相同长度重新选取。
+
 ## 全位置偏好评分
 
 运行 `uv run --locked python -m assessment.open_pool --split finals`，可改用 `development` 或 `replication`。实验 36 对每局双方各遮一名英雄，遍历十个位置。参考期未出场的英雄合并为一个类别，无法比较该类别内部的排序。`calibration` 给出每个窗口的参考期逐场留出统计和排除的禁用异常。`lane_gain` 为增加分路后的对数损失改善，`pair_gain` 为在分路基础上加搭档的改善，后缀 `_brier` 表示用多类别平方误差计算，后缀 `_other` 表示分配给未见类别的平均概率。
