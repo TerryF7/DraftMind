@@ -79,3 +79,12 @@ uv run --locked python -m assessment.denial --split finals --run ban-finals --li
 ```
 
 模拟第 16 手。枚举红方已有三人时仍能补齐五路的英雄对，复核蓝方首个禁用建议直接删去的对数。主要指标 `overall.pressure` 是平均删除比例，`gap_only` 是从至少能配成一对的英雄中均匀选择的期望。它只看对手当下的组合空间，不假设对手偏好、后续抢选或保护己方的收益。
+
+## 输出上限诊断
+
+```bash
+uv run --locked python -m assessment.budget
+uv run --locked python -m assessment.budget --run limit-dev --live
+```
+
+仅在开发集对同一局面各请求一次 1,200 和 2,400 tokens 上限的自动分析，题目、提示和本机连接相同。顺序由局面哈希决定，计量请求耗时及产出可用名单的比例。适配器只在此诊断命令内生效。默认工作台和正式评估继续使用原设置。
