@@ -92,14 +92,18 @@ def controls(tasks):
     return output
 
 
-def arguments(description):
+def arguments(description, *, allow_expanded=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--split", choices=("development", "finals"), default="development")
     parser.add_argument("--run", help="本地批次名。未指定时只计算合成对照")
     parser.add_argument("--live", action="store_true", help="使用本机已保存的模型连接，可能收费")
     parser.add_argument("--limit", type=int, help="本次至多新增多少条调用。未完成全批时只报进度")
     parser.add_argument("--jobs", type=int, default=4, help="并发请求数，1–8")
+    if allow_expanded:
+        parser.add_argument("--expanded", action="store_true", help="只在开发集诊断 2,400 tokens 上限")
     args = parser.parse_args()
+    if allow_expanded and args.expanded and (args.split != "development" or not args.run):
+        parser.error("--expanded 需要指定开发集批次")
     if args.live and not args.run:
         parser.error("--live 需要 --run 指定批次名")
     if args.limit is not None and not args.live:

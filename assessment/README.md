@@ -113,3 +113,15 @@ uv run --locked python -m assessment.sensitivity --split finals --run pick-final
 `all_omissions` 统计在每一种单场删除下仍成立的交集。`eligible` 要求至少三个共同可行备选并有不适配的候选。`any_possible` 要求至少一个共同可行备选。`choice_supported` 的分母是原本能补位的首选，`choice_if_possible` 还要求删减后有可行备选。证据消失不会改写原题的交付成绩。
 
 `uv run --locked python -m assessment.transfer` 对开发集逐场取一道合格末禁题和一道双选题，按系列赛等权，使用相同的两种输出上限。可加 `--run limit-transfer --live` 实测，复算时移除 `--live`。批次后缀分别为 `-first` 和 `-follow`。双选的第二手输入由每种设置各自采纳的第一手决定。
+
+## 红方第四个选择的末选空间
+
+```bash
+uv run --locked python -m assessment.reserve
+uv run --locked python -m assessment.reserve --split development --run reserve-dev --live
+uv run --locked python -m assessment.reserve --split finals --run reserve-finals --live
+```
+
+模拟第 17 手。红方先选，蓝方在自己的候选池内连选两人，红方还有一次末选。只考虑蓝方最终可各占一路的组合。按蓝方能让红方剩余备选最少的回复计数。`held` 统计模型首选能保留几个末选，`regret` 是同局能保留的最大数减去这一数值。后缀 `_if_valid` 只纳入已成功返回的名单。两侧合法池按各队的往局消耗分别计算。工作台只看到当前手的红方池，评估器用双方候选池计算压力，不能把最坏情形当作蓝方的真实行为预测。
+
+开发集还可用 `uv run --locked python -m assessment.reserve --expanded --run reserve-long --live` 将本次输出上限设为 2,400 tokens 做交付诊断，需另起批次。复算时保留 `--expanded` 并移除 `--live`。该设置不适用于正式集。
