@@ -4,14 +4,16 @@ import argparse
 from contextlib import closing
 
 from . import agent, audit, bottleneck, contrasts, full_draft, list_search, minimax, open_pool, paired_series
+from . import ban_probabilities, ban_set, matched_bans
 from . import peer_search, phase4, ranking, resources, series, series_model, series_risk, structure, task_table
 from .cohorts import cohorts, connect
 from .estimates import pct
 from .phase4 import TITLES, delta, fraction, number
 from .records import roster_coverage
 
-RUNS = {**task_table.RUNS, **phase4.RUNS, "agent": "定额检索与主动查询", "series_model": "跨局收益表"}
-REPLICATION = {"information", "agent", "series_model"}
+RUNS = {**task_table.RUNS, **phase4.RUNS, "agent": "定额检索与主动查询", "series_model": "跨局收益表",
+        "ban_probabilities": "开局禁用概率"}
+REPLICATION = {"information", "agent", "series_model", "ban_probabilities"}
 TURNS = {16: ("ban", "蓝方末禁"), 17: ("reserve", "红方第四选")}
 OPPONENTS = {"hot": "热度", "partners": "搭档"}
 
@@ -64,7 +66,8 @@ def baseline(db, split, runs):
         lines.append(f"| {b.league} {b.stage} | {ref[0].start[:10]} 至 {ref[-1].start[:10]} | {len(ref)} | "
                      f"{target[0].start[:10]} 至 {target[-1].start[:10]} | {len(target)} |")
     lines += [
-        "", "## Phase 2–3　阵容结构与模拟推荐", "",
+        "", "## Phase 2–3　实力控制与阵容结构", "",
+        "战队、分组和双方五人给定时，加入英雄的胜负预测未通过开发筛选，本报告只复算保留的结构与推荐指标。", "",
         f"阵容可比较 {base['assessed']}/{n} 局。跨位置区分率 {task_table.estimate(base, 'cross')}，"
         f"同位置平手率 {task_table.estimate(base, 'same_tied')}。"
         "服务失败留在全题分母。有效题基线只在相同局面计算。", "",
@@ -157,6 +160,49 @@ def search(db, split, runs, jobs, repeats):
     return lines
 
 
+def observed(db, split, run):
+    raw = ban_set.evaluate(db, split)
+    x = raw["overall"]
+    lines = ["## Phase 7　下一局真实禁用集合", "",
+             f"第 2 至 5 局开局前预测双方各自五名禁用英雄，不看当局行动。共 {x['games']} 局、"
+             f"{x['sides']} 组。参考池未见 {x['missed']}/{x['sides']*5} 个禁用，均计入 Brier。"
+             "加消耗的模型单独估计只有对手能选的英雄的权重。", "",
+             "| 分组 | 单方组数 | 阵营频率 Brier ↓ | 加消耗 Brier ↓ | 改善 ↑ | 五名全在池内 | 整组对数损失改善 ↑ |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for title, group in [("合计", x), *raw["by_group"].items()]:
+        b, nll = group["brier"], group["log_loss"]["gain"]
+        lines.append(f"| {title} | {group['sides']} | {value(b, 'frequency', 4)} | {value(b, 'depletion', 4)} | "
+                     f"{effect(b['gain'])} | {nll['n']}/{group['sides']} | {effect(nll)} |")
+    check = matched_bans.evaluate(db, split)
+    matched = check["overall"]
+    lines += ["", f"同日 {matched['pairs']} 对系列赛，固定英雄、局号和阵营。{matched['heroes']} 个英雄对照中，"
+              f"仅对手可选和双方可选时的禁用比例为 {pct(matched['exclusive']['mean'])} 和 "
+              f"{pct(matched['shared']['mean'])}。两者相差 {delta(matched['gap'], points=True)} 个百分点。"
+              f"有 {matched['positive']} 对为正，按场对重抽。双向对照不足的局号与阵营组合有 "
+              f"{check['missing_direction']} 个。此处测禁用倾向，不能据此判断禁用的胜负收益。"]
+    forecast = ban_probabilities.evaluate(db, split, run)
+    m = forecast["overall"]
+    if m["sides"] + forecast["excluded"] != x["sides"]:
+        raise ValueError("概率对照与整组开局数不一致")
+    lines += ["", "### 英雄对的条件禁用概率", "",
+              f"开局预先配好 {m['pairs']:,} 对英雄。实际只禁一名 {m['scorable']:,} 对，"
+              f"两名都禁 {m['both']:,} 对，都未禁 {m['neither']:,} 对。每个单方局面先平均可评英雄对，"
+              f"只在 {m['frequency']['n']}/{m['sides']} 组上计算二元 Brier。"
+              f"阵营频率 {value(m, 'frequency', 4)}，加消耗 {value(m, 'depletion', 4)}。"
+              "量纲与整组 Brier 不同。"]
+    if run:
+        lines += ["", "| 提供给模型的信息 | 有效交付 ↑ | 二元 Brier ↓ | 相对只给基础概率改善 ↑ | 相对消耗规则改善 ↑ |",
+                  "| --- | ---: | ---: | ---: | ---: |",
+                  f"| 仅基础概率 | {fraction(m['prior_valid'])} | {value(m, 'prior', 4)} | — | — |",
+                  f"| 再给消耗标记 | {fraction(m['context_valid'])} | {value(m, 'context', 4)} | "
+                  f"{effect(m['gain'])} | {effect(m['over_rule'])} |",
+                  "", f"失败时回退到基础概率。共同有效的 {m['valid_gain']['n']} 组上，"
+                  f"补充消耗标记的改善为 {effect(m['valid_gain'])}。"]
+    else:
+        lines.append("未提供禁用概率批次，未测模型成绩。")
+    return lines
+
+
 def global_bp(db, split):
     capacity = resources.evaluate(db, split)["overall"]
     floors = bottleneck.evaluate(db, split)["overall"][0]
@@ -165,7 +211,7 @@ def global_bp(db, split):
     x = risk["overall"]
     if x["slots"] + risk["incomplete"] != floors["slots"]:
         raise ValueError("跨局压力测试与静态容量的可替换位置不一致")
-    lines = ["## Phase 7　全局 BP 与后续资源", "",
+    lines = ["## 全局 BP 与后续资源推演", "",
              f"按战队扣除已选，剩余五路可覆盖到第 5 局的有 {fraction(capacity['enough'])} 个单方开局。"
              f"静态下限可提高 {floors['improvable']}/{floors['slots']} 个位置，其中不牺牲当前热度的有 "
              f"{floors['free']} 个。以下只对可以提高下限的位置重新推演双方后续行动。", "",
@@ -245,14 +291,15 @@ def scorecard(db, split, runs, *, jobs=1, repeats=5):
         raise ValueError("并发数须为 1–8，重复次数须为正")
     active = {k: name for k, name in runs.items() if name is not None}
     if split == "replication" and active.keys() - REPLICATION:
-        raise ValueError("双日复查仅接收独立排序、主动查询和跨局收益表批次")
+        raise ValueError("双日复查仅接收独立排序、主动查询、开局禁用概率和跨局收益表批次")
     if any(not name for name in active.values()):
         raise ValueError("批次名不能为空")
     lines = baseline(db, split, active)
     lines += ["", *retrieval(db, split, active.get("agent"))]
     exercise = series_model.evaluate(db, split, active.get("series_model"))
+    observed_bans = observed(db, split, active.get("ban_probabilities"))
     lines += ["", *search(db, split, active, jobs, repeats),
-              "", *global_bp(db, split), "", *matrix(exercise), "", *independent(db, split)]
+              "", *observed_bans, "", *global_bp(db, split), "", *matrix(exercise), "", *independent(db, split)]
     return "\n".join(lines)
 
 

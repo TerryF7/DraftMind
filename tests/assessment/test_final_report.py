@@ -31,6 +31,8 @@ def test_report_recomputes_with_no_journals_or_external_services(offline_db, tmp
     assert "70/70 个单方开局" in card and "完成 272/272" in card
     assert "0.1950 | 0.1944 | +0.0006" in card
     assert "0.0479" in card and "不能换算成胜率" in card
+    assert "27 局、54 组" in card and "0.7498 | 0.7357" in card
+    assert "18.03% 和 8.74%" in card and "未提供禁用概率批次" in card
     assert "None" not in card and not list(tmp_path.iterdir())
 
 
@@ -45,6 +47,8 @@ def test_rejects_invalid_settings_and_does_not_retry_missing_batches(offline_db)
         final_report.retrieval(offline_db, "finals", "missing")
     with pytest.raises(ValueError, match="离线"):
         series_model.evaluate(offline_db, "finals", "missing")
+    with pytest.raises(ValueError, match="离线"):
+        final_report.observed(offline_db, "finals", "missing")
 
 
 def test_retains_failed_arms_without_counting_them_as_measured_or_exposing_cache(offline_db):

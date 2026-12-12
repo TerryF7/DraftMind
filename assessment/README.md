@@ -18,10 +18,11 @@ uv run --locked python -m assessment.final_report --split finals --jobs 4
 uv run --locked python -m assessment.final_report --split finals --jobs 4 \
   --pick pick-finals --double double-finals --ban ban-finals --reserve reserve-finals \
   --evidence evidence-finals --information info-finals --priorities dual-finals \
-  --panel panel-finals --density counts-finals --agent agent-finals --series-model series-finals
+  --panel panel-finals --density counts-finals --agent agent-finals \
+  --series-model series-finals --ban-probabilities probability-finals
 ```
 
-双日复查只接受 `--information`、`--agent` 和 `--series-model`。基础推荐任务同时提供规则基线。汇总保留可复算的方法，已淘汰的尝试和适用限制见[验证结果](results.md)。区间不做多重比较校正。年度总决赛的多次复核共用同一批比赛，不能作为新版本独立验证。
+双日复查只接受 `--information`、`--agent`、`--series-model` 和 `--ban-probabilities`。基础推荐任务同时提供规则基线。`--ban` 复算模拟末禁，`--ban-probabilities` 复算下一局开局时的条件概率，二者标签和批次不同。汇总保留可复算的方法，已淘汰的尝试和适用限制见[验证结果](results.md)。区间不做多重比较校正。年度总决赛的多次复核共用同一批比赛，不能作为新版本独立验证。
 
 ### 单独查看基础评估
 
