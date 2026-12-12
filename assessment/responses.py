@@ -143,6 +143,11 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
     return metadata, replies
 
 
+def recorded(tasks, run, protocol=Workbench):
+    """只读完整批次，不加载服务配置。"""
+    return asyncio.run(collect(tasks, journal_path(run), protocol=protocol))[1]
+
+
 async def collect_chain(args, tasks, follow, labels, *, configure=None):
     """前一手结果决定第二手输入。两阶段共享本次调用限额和同一模型。"""
     first_label, next_label = labels

@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 
 from assessment import cohorts as data
-from assessment.audit import audit, integrity
+from assessment.audit import audit, evidence_status, integrity, verify_evidence
 from assessment.contrasts import reviewed, states
 from data.kpl_dataset.release.bp_history import blocked_by_pick
 
@@ -90,3 +90,24 @@ def test_all_windows_recheck_bans_and_keep_verified_picks_in_later_games():
             assert all(blocked_by_pick(h) <= used[j] for h in picks)
         with pytest.raises(ValueError, match="ban_against_spent"):
             list(states(db, replace(b, target=b.reference)))
+
+
+def test_pinned_evidence_detects_revisions_without_looking_at_match_outcomes():
+    with closing(data.connect()) as source, closing(sqlite3.connect(":memory:")) as db:
+        source.backup(db)
+        batch, = data.cohorts(db, "finals")
+        outside = data.cohorts(db, "development")[0].target[0]
+        db.execute("UPDATE lineups SET player_name='合成名单变化' WHERE game_id=?", (outside.id,))
+        db.execute("UPDATE games SET win_camp=3-win_camp WHERE game_id=?", (batch.target[0].id,))
+        verify_evidence(db, [batch])
+        db.execute("UPDATE lineups SET player_name='合成名单变化' WHERE game_id=? AND camp=1",
+                   (batch.target[0].id,))
+        updated, = data.cohorts(db, "finals")
+        assert updated.fingerprint == batch.fingerprint
+        status = evidence_status(db, updated)
+        assert not status["target"]["matches"] and status["reference"]["matches"]
+        with pytest.raises(ValueError, match="target"):
+            verify_evidence(db, [updated])
+        db.execute("UPDATE bp_actions SET hero_name='合成记录变化' WHERE game_id=?", (batch.reference[0].id,))
+        with pytest.raises(ValueError, match="reference"):
+            verify_evidence(db, [updated])

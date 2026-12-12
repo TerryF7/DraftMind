@@ -7,7 +7,7 @@ from collections import Counter
 from contextlib import ExitStack, closing
 from pathlib import Path
 
-from .cohorts import DATABASE, LEAGUES, cohorts, connect
+from .cohorts import DATABASE, LEAGUES, cohorts, connect, table
 from .contrasts import reviewed
 from .records import roster_coverage, verify_public
 
@@ -77,6 +77,45 @@ def coverage(db, games):
     }
 
 
+def input_digest(db, games):
+    """只在离线审计读出场与禁选证据。忽略接口数组次序，不读取胜负。"""
+    ids = json.dumps([g.id for g in games])
+    payload = []
+    for query in (
+        """SELECT game_id, bp_coverage FROM games
+           WHERE game_id IN (SELECT value FROM json_each(?)) ORDER BY game_id""",
+        """SELECT game_id, camp, hero_id, player_name, position_name FROM lineups
+           WHERE game_id IN (SELECT value FROM json_each(?)) ORDER BY game_id, camp, hero_id""",
+        """SELECT game_id, camp, action, hero_id, hero_name, verified_order_from, verified_order_to
+           FROM bp_actions WHERE game_id IN (SELECT value FROM json_each(?))
+           ORDER BY game_id, camp, action, hero_id""",
+        """SELECT p.game_id, a.hero_id, b.hero_id FROM bp_precedence p
+           JOIN bp_actions a ON a.action_id=p.earlier_action_id AND a.game_id=p.game_id
+           JOIN bp_actions b ON b.action_id=p.later_action_id AND b.game_id=p.game_id
+           WHERE p.game_id IN (SELECT value FROM json_each(?)) ORDER BY p.game_id, a.hero_id, b.hero_id""",
+    ):
+        payload.append([tuple(r) for r in db.execute(query, (ids,))])
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+
+
+def evidence_status(db, batch):
+    schedule = "replication.csv" if batch.split == "replication" else "calendar.csv"
+    record, = (r for r in table(schedule) if r["membership_sha256"] == batch.fingerprint)
+    result = {}
+    for k in ("reference", "target"):
+        digest = input_digest(db, getattr(batch, k))
+        result[k] = {"sha256": digest, "matches": digest == record[k + "_evidence_sha256"]}
+    return result
+
+
+def verify_evidence(db, batches):
+    """只保护汇总报告的历史可比性。模型请求不依赖目标期摘要。"""
+    for b in batches:
+        for name, item in evidence_status(db, b).items():
+            if not item["matches"]:
+                raise ValueError(f"{b.key} {name} 的阵容或禁选证据已修订，请先运行数据审计")
+
+
 def pool_issues(db, games):
     """每一场按战队消耗英雄。存疑局仍有完整 Pick 时可继续检查下局。"""
     return {game.id: issue for game, _, _, issue in reviewed(db, games) if issue}
@@ -96,6 +135,7 @@ def audit(path=DATABASE, snapshot=None, *, include_replication=False):
             rows.append({
                 "key": batch.key, "split": batch.split, "stage": batch.stage,
                 "reference": coverage(db, batch.reference), "target": coverage(db, batch.target),
+                "evidence": evidence_status(db, batch),
                 "pool_issues": {"reference": pool_issues(db, batch.reference),
                                 "target": pool_issues(db, batch.target)},
                 "same_team_players_seen": dict(Counter(roster_coverage(db, batch))),

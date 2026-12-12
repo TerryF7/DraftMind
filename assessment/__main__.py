@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from . import audit, contrasts, denial, double, evidence, recommend, reserve, sensitivity
 from .cohorts import cohorts, connect
 from .continuations import preferred
-from .estimates import mean
+from .estimates import mean, pct
 from .evidence_cases import questions, target
 from .evidence_model import EvidenceProtocol
 from .objectives import finishers
 from .probes import experiments
 from .records import roster_coverage
-from .responses import Workbench, collect, journal_path, key
+from .responses import key, recorded
 from .structure import compatibility
 
 
@@ -27,10 +27,6 @@ class Offline:
     jobs: int = 1
 
 
-def pct(value):
-    return "—" if value is None else f"{value:.2%}"
-
-
 def estimate(stats, field):
     data = stats[field]
     if data["mean"] is None:
@@ -38,13 +34,10 @@ def estimate(stats, field):
     return f'{pct(data["mean"])}（{data["n"]} 局）'
 
 
-def read(tasks, run, protocol=Workbench):
-    return asyncio.run(collect(tasks, journal_path(run), protocol=protocol))[1]
-
-
 def scorecard(db, split, runs):
     audit.integrity(db)
     batches = cohorts(db, split)
+    audit.verify_evidence(db, batches)
     games = [g for b in batches for g in b.target]
     evidence_count = audit.coverage(db, games)
     players = sum(sum(roster_coverage(db, b)) for b in batches)
@@ -86,7 +79,7 @@ def scorecard(db, split, runs):
     originals = [t for t in tasks if t.label == "original"]
     pick = []
     if runs.get("pick"):
-        answers = read(tasks, runs["pick"])
+        answers = recorded(tasks, runs["pick"])
         pick = recommend.grade(tasks, answers)
         changes = {t.case.game.id for t in tasks if t.label == "switch" and answers[key(t)].status == "ok"}
         for item in pick:
@@ -104,12 +97,12 @@ def scorecard(db, split, runs):
         popular, "热度", ref="frequency")
 
     tasks, _ = denial.experiments(db, split)
-    bans = denial.report(tasks, read(tasks, runs["ban"]))["games"] if runs.get("ban") else []
+    bans = denial.report(tasks, recorded(tasks, runs["ban"]))["games"] if runs.get("ban") else []
     gap = mean([2 / sum(v > 0 for v in denial.choices(t.case.context).values()) for t in tasks])
     row("末禁移除组合 ↑", len(tasks), bans, "pressure", "pressure_if_valid", gap, "按空位", ref="gap_only")
 
     tasks, options, _ = reserve.plans(db, split)
-    remaining = read(tasks, runs["reserve"]) if runs.get("reserve") else None
+    remaining = recorded(tasks, runs["reserve"]) if runs.get("reserve") else None
     selection = reserve.decisions(tasks, options, remaining)
     row("末选保留数 ↑", len(tasks), selection if remaining else [], "held", "held_if_valid",
         mean([r["immediate"] for r in selection]), "当前数量", ref="immediate", count=True)
@@ -118,7 +111,7 @@ def scorecard(db, split, runs):
     qualified = sum(q.label == "observed" and target(q)[0] is not None for q in tasks)
     citation = []
     if runs.get("evidence"):
-        answers = read(tasks, runs["evidence"], EvidenceProtocol)
+        answers = recorded(tasks, runs["evidence"], EvidenceProtocol)
         citation = evidence.grade(tasks, answers)
         failed = {q.game for q in tasks if answers[EvidenceProtocol.digest(q)].status != "ok"}
         for item in citation:
