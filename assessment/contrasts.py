@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import random
 from collections import Counter, defaultdict
 from contextlib import closing
 from itertools import product
@@ -38,6 +39,8 @@ def states(db, batch):
     previous = defaultdict(set)
     for game in batch.target:
         played = draft(db, game.id)
+        if len({blocked_by_pick(h) for side in played.picks for h in side}) != 10:
+            raise ValueError(f"{game.id} 的选用形态互斥")
         used = tuple(frozenset(previous[game.match, t]) for t in (game.blue, game.red))
         for i in (0, 1):
             if used[i].intersection(played.picks[i]) or used[1-i].intersection(played.bans[i]):
@@ -56,21 +59,26 @@ def alternatives(picks, used):
         yield left, right, (tuple(sorted(blue - {left} | {right})), tuple(sorted(red - {right} | {left})))
 
 
-def _diagnostic_labels(db, gid):
+def diagnostic_labels(db, gid):
     rows = appearances(db, gid)
     if any({r[3] for r in rows if r[0] == side} != set(LANES) for side in (1, 2)):
         return {}
     return {hero: role for _, hero, _, role in rows}
 
 
-def comparisons(db, batch, metric):
+def comparisons(db, batch, metric, shuffle=None):
     counts, skipped = lane_reference(db, batch)
+    if shuffle is not None:
+        # 保留英雄是否有记录及分路记录总分布，只扰乱英雄与整份记录的对应关系。
+        records = list(counts.values())
+        shuffle.shuffle(records)
+        counts = dict(zip(counts, records, strict=True))
     rows = []
     for game, played, used in states(db, batch):
         actual = metric(played.picks, counts)
         variants = [(a, b, metric(swapped, counts)) for a, b, swapped in alternatives(played.picks, used)]
         # 选手的实际分路只在所有分数固定后作对照分层，不能传给 metric。
-        labels = _diagnostic_labels(db, game.id)
+        labels = diagnostic_labels(db, game.id)
         all_pairs, cross, same, ties = [], [], [], []
         for a, b, score in variants:
             if score is None or actual is None:
@@ -87,7 +95,8 @@ def comparisons(db, batch, metric):
             "game": game.id, "league": batch.league, "group": game.group, "match": game.match,
             "alternatives": len(variants), "scorable": len(all_pairs), "actual": actual,
             "preference": mean(all_pairs), "cross": mean(cross), "same": mean(same),
-            "same_tied": mean(ties), "roles_verified_unique": bool(labels),
+            "same_tied": mean(ties), "unique_role_labels": bool(labels),
+            "supported": sum(hero in counts for side in played.picks for hero in side),
         })
     return rows, skipped
 
@@ -100,19 +109,34 @@ def summary(rows):
         "games": len(rows), "assessed": sum(row["scorable"] > 0 for row in rows),
         "alternatives": sum(row["alternatives"] for row in rows),
         "scorable": sum(row["scorable"] for row in rows),
+        "actual_scores": dict(Counter(r["actual"] for r in rows if r["actual"] is not None)),
+        "supported_heroes": dict(Counter(r["supported"] for r in rows)),
         **{field: estimate(field) for field in ("preference", "cross", "same", "same_tied")},
     }
 
 
-def evaluate(db, metric, split):
+def placebo(db, batches, metric, draws):
+    rng = random.Random(20261212)
+    cross = []
+    for _ in range(draws):
+        games = [row["cross"] for batch in batches
+                 for row in comparisons(db, batch, metric, rng)[0] if row["cross"] is not None]
+        if games:
+            cross.append(mean(games))
+    return {"draws": len(cross), "mean": mean(cross), "max": max(cross, default=None)}
+
+
+def evaluate(db, metric, split, draws=0):
     rows = []
     excluded = 0
-    for batch in cohorts(db, split):
+    batches = cohorts(db, split)
+    for batch in batches:
         games, skipped = comparisons(db, batch, metric)
         excluded += skipped
         rows.extend(games)
     return {
         "split": split, "skipped_reference_sides": excluded, "overall": summary(rows),
+        "shuffled_cross": placebo(db, batches, metric, draws) if draws else None,
         **{f"by_{field}": {value: summary([r for r in rows if r[field] == value])
                            for value in sorted({r[field] for r in rows})} for field in ("league", "group")},
         "games": rows,
@@ -122,5 +146,9 @@ def evaluate(db, metric, split):
 def run(metric):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("development", "finals"), default="development")
+    parser.add_argument("--shuffle", type=int, default=0, help="在参考窗口内置换分路记录的次数")
+    args = parser.parse_args()
+    if args.shuffle < 0:
+        parser.error("置换次数不得为负数")
     with closing(connect()) as db:
-        print(json.dumps(evaluate(db, metric, parser.parse_args().split), ensure_ascii=False, indent=2))
+        print(json.dumps(evaluate(db, metric, args.split, args.shuffle), ensure_ascii=False, indent=2))
