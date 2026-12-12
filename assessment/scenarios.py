@@ -4,7 +4,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-from bpmind.coach import Action, Context, Hero
+from bpmind.contracts import Action, Context, Hero
 from data.kpl_dataset.release.bp_history import TURNS, blocked_by_pick
 
 from .cohorts import Game, cohorts
