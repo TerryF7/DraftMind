@@ -1,4 +1,4 @@
-"""实验 36。计入每一个阵容位置，参考期未见的选择合并为独立类别。"""
+"""实验 36–37。计入每一个阵容位置，参考期未见的选择合并为独立类别。"""
 
 import argparse
 import json
@@ -23,10 +23,11 @@ def fit_mass(db, batch):
     matches = {g.match for g in batch.reference}
     if len(matches) < 2:
         raise ValueError("估计入池概率至少需要两场参考系列赛")
-    inside = total = 0
+    inside = total = absent = unknown_in_tail = unknown_absent = 0
     excluded = {}
     for mid in sorted(matches):
         lanes, _ = lane_reference(db, batch, include=matches - {mid})
+        known = statistics(reference(db, batch, include=matches - {mid})).seen
         held = tuple(g for g in batch.reference if g.match == mid)
         usable = []
         for game, draft, used, issue in reviewed(db, held):
@@ -38,25 +39,51 @@ def fit_mass(db, batch):
             if board.choices:
                 inside += int(hidden in board.choices)
                 total += 1
-    return {"inside": inside, "total": total, "excluded": excluded, "mass": (inside + 0.5) / (total + 1)}
+                unknown_in_tail += int(hidden not in known)
+            else:
+                absent += 1
+                unknown_absent += int(hidden not in known)
+    if not total + absent:
+        raise ValueError("没有可用于校准的完整参考局")
+    # 保留实验 36 的入池概率。池外再区分已知但无适配分路的英雄与从未见过的英雄。
+    overall = (unknown_in_tail + unknown_absent + 0.5) / (total + absent + 1)
+    return {"inside": inside, "total": total, "excluded": excluded, "mass": (inside + 0.5) / (total + 1),
+            "absent": absent, "unknown_in_tail": unknown_in_tail, "unknown_absent": unknown_absent,
+            "other": overall, "other_given_outside": (unknown_in_tail + 0.5) / (total - inside + 1),
+            "other_given_absent": (unknown_absent + 0.5) / (absent + 1) if absent else overall}
 
 
-def predict(board, blocked, counts, mass):
-    """无目标英雄参数。缺分路时退回广池热度，有分路时给池外选项保留概率。"""
+def allocate(weights, other):
+    """未见项不参与已知选项的加一平滑。已知选项为空时全部归到未见项。"""
+    if not 0 < other < 1 or OTHER in weights:
+        raise ValueError("未见项需要独立且有效的概率")
+    total = math.fsum(weights.values())
+    if not weights:
+        return {OTHER: 1.0}
+    return {**{h: v / total * (1 - other) for h, v in weights.items()}, OTHER: other}
+
+
+def predict(board, blocked, counts, fit):
+    """不传被遮项。分路无解时按所有已知英雄的热度和该情形的未见比例分配。"""
+    mass = fit["mass"]
     if not 0 < mass < 1 or OTHER in counts.seen:
         raise ValueError("无效的入池概率或未见类别")
-    ids = tuple(sorted(set(counts.seen) - set(blocked), key=int)) + (OTHER,)
+    ids = tuple(sorted(set(counts.seen) - set(blocked), key=int))
+    if not set(board.choices) <= set(ids):
+        raise ValueError("分路池包含不可用或未出现的英雄")
+    if not ids:
+        return {name: {OTHER: 1.0} for name in METHODS}
     broad = distributions(replace(board, choices=ids), counts)
     base = broad["popularity"]
-    result = {"popularity": base, "raw_allies": broad["allies"]}
+    result = {"popularity": allocate(base, fit["other"]),
+              "raw_allies": allocate(broad["allies"], fit["other"])}
     if not board.choices:
-        return {**result, "lanes": base, "partners": base}
-    if not set(board.choices) <= set(ids) - {OTHER}:
-        raise ValueError("分路池包含不可用或未出现的英雄")
+        fallback = allocate(base, fit["other_given_absent"])
+        return {**result, "lanes": fallback, "partners": fallback}
     restricted = distributions(board, counts)
-    outside = set(ids) - set(board.choices)
-    remainder = math.fsum(base[h] for h in outside)
-    tail = {h: base[h] * (1 - mass) / remainder for h in ids if h in outside}
+    outside = {h: base[h] for h in ids if h not in board.choices}
+    distribution = allocate(outside, fit["other_given_outside"])
+    tail = {h: value * (1 - mass) for h, value in distribution.items()}
     for label, key in (("lanes", "popularity"), ("partners", "allies")):
         result[label] = {**tail, **{h: value * mass for h, value in restricted[key].items()}}
     return result
@@ -70,6 +97,7 @@ def score(predictions, hidden, known):
         if label not in p or not math.isclose(math.fsum(p.values()), 1.0) or min(p.values()) <= 0:
             raise ValueError("目标或概率分布异常，禁止静默丢题")
         row[name + "_other"] = p[OTHER]
+        row[name + "_novelty_brier"] = (p[OTHER] - row["other"]) ** 2
         row[name] = -math.log(p[label])
         row[name + "_brier"] = 1 - 2 * p[label] + math.fsum(v * v for v in p.values())
     for suffix in ("", "_brier"):
@@ -82,7 +110,8 @@ def score(predictions, hidden, known):
 def summary(rows):
     keys = (*METHODS, "lane_gain", "pair_gain", "vs_raw")
     return {"games": len(rows), **{k: sum(r[k] for r in rows) for k in ("slots", "other", "pool", "inside")},
-            **{k + "_other": interval((r["match"], r[k + "_other"]) for r in rows) for k in METHODS},
+            **{k + end: interval((r["match"], r[k + end]) for r in rows)
+               for k in METHODS for end in ("_other", "_novelty_brier")},
             **{k + end: interval((r["match"], r[k + end]) for r in rows)
                for k in keys for end in ("", "_brier")}}
 
@@ -96,7 +125,7 @@ def evaluate(db, split):
         counts = statistics(reference(db, b))
         per_game = defaultdict(list)
         for board, hidden, blocked, _ in positions(states(db, b), lanes):
-            forecasts = predict(board, blocked, counts, fit["mass"])
+            forecasts = predict(board, blocked, counts, fit)
             item = score(forecasts, hidden, counts.seen)
             item.update(pool=int(bool(board.choices)), inside=int(hidden in board.choices))
             per_game[board.game.id].append(item)

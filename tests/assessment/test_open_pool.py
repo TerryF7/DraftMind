@@ -15,7 +15,8 @@ def test_unknown_category_and_nonempty_tail_remain_normalized():
     board = Board(None, 0, ("1", "2", "3", "4"), ("10", "11", "12", "13", "14"), ("5", "6"))
     counts = from_games([list("12345789") + ["10", "11"], list("126789") + ["10", "11", "12", "15"]])
     blocked = {*board.allies, *board.enemies, "7", "15"}
-    predicted = open_pool.predict(board, blocked, counts, 0.84)
+    fit = {"mass": 0.84, "other": 0.1, "other_given_absent": 0.2, "other_given_outside": 0.25}
+    predicted = open_pool.predict(board, blocked, counts, fit)
     for name, p in predicted.items():
         assert sum(p.values()) == pytest.approx(1)
         assert not set(p) & blocked and min(p.values()) > 0
@@ -30,9 +31,16 @@ def test_unknown_category_and_nonempty_tail_remain_normalized():
     with pytest.raises(ValueError, match="目标"):
         open_pool.score(predicted, "7", counts.seen)
     with pytest.raises(ValueError, match="不可用"):
-        open_pool.predict(board, blocked | {"5"}, counts, 0.84)
-    empty = open_pool.predict(replace(board, choices=()), blocked, counts, 0.84)
-    assert empty["lanes"] == empty["partners"] == empty["popularity"]
+        open_pool.predict(board, blocked | {"5"}, counts, fit)
+    empty = open_pool.predict(replace(board, choices=()), blocked, counts, fit)
+    assert empty["lanes"] == empty["partners"]
+    assert empty["lanes"][open_pool.OTHER] == 0.2 and empty["popularity"][open_pool.OTHER] == 0.1
+    assert predicted["partners"][open_pool.OTHER] == pytest.approx(0.04)
+    depleted = open_pool.predict(replace(board, choices=()), set(counts.seen), counts, fit)
+    assert depleted["partners"] == {open_pool.OTHER: 1}
+    assert open_pool.allocate({}, 0.4) == {open_pool.OTHER: 1}
+    with pytest.raises(ValueError, match="未见"):
+        open_pool.allocate({"1": 1}, 0)
 
 
 def test_fitting_omits_every_reference_series_and_never_reads_a_target(monkeypatch):
@@ -57,6 +65,8 @@ def test_fitting_omits_every_reference_series_and_never_reads_a_target(monkeypat
     assert len(seen) == len(holdout) == len(matches) and set.union(*holdout) == matches
     for train, excluded in zip(seen, holdout, strict=True):
         assert len(excluded) == 1 and train == matches - excluded
+    assert result["total"] + result["absent"] == 300
+    assert result["other"] == (result["unknown_in_tail"] + result["unknown_absent"] + 0.5) / 301
     assert 0 < result["inside"] <= result["total"] and 0 < result["mass"] < 1
 
 
