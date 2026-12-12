@@ -138,7 +138,7 @@ def evaluate(db, split, draws=0):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=("development", "finals"), default="development")
+    parser.add_argument("--split", choices=("development", "finals", "replication"), default="development")
     parser.add_argument("--shuffle", type=int, default=0)
     args = parser.parse_args()
     if args.shuffle < 0:

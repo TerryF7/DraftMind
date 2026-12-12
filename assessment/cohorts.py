@@ -55,7 +55,9 @@ class Cohort:
 
     @property
     def split(self):
-        return "finals" if self.league == FINALS else "development"
+        if self.league == FINALS:
+            return "finals"
+        return "replication" if len({g.start[:10] for g in self.reference}) == 2 else "development"
 
     @property
     def fingerprint(self):
@@ -77,9 +79,9 @@ def _groups(league, stage, first):
     return result
 
 
-def partition(db, league, stage, patch, next_patch):
+def partition(db, league, stage, patch, next_patch, *, reference_days=3):
     """相邻国服调整日当天都不用。筛选比赛日后再按系列赛 ID 读完整 BO5。"""
-    if league not in LEAGUES or not patch < next_patch:
+    if league not in LEAGUES or not patch < next_patch or reference_days not in (2, 3):
         raise ValueError("不支持的赛事或调整日")
     days = [row[0] for row in db.execute("""
         SELECT DISTINCT date(series_start) AS day FROM games
@@ -90,7 +92,7 @@ def partition(db, league, stage, patch, next_patch):
         return None
     earliest = (date.fromisoformat(days[0]) - timedelta(days=8)).isoformat()
     days = sorted(day for day in days if day >= earliest)
-    if len(days) < 4:
+    if len(days) <= reference_days:
         return None
     groups = _groups(league, stage, days[0])
     reference, target = [], []
@@ -115,7 +117,7 @@ def partition(db, league, stage, patch, next_patch):
             a, b = groups.get(blue), groups.get(red)
             if not a or not b or (a != b if league != FINALS else {a, b} != {"大师", "精英"}):
                 raise ValueError(f"{mid} 赛前分组不符")
-        batch = reference if when[:10] < days[3] else target
+        batch = reference if when[:10] < days[reference_days] else target
         batch.append(Game(gid, mid, when, number, blue, red, a, b))
     if not all(3 <= n <= 5 for n in numbers.values()):
         raise ValueError("BO5 场次不完整")
@@ -149,12 +151,18 @@ def verify_source(snapshot, cohort, record):
 
 
 def cohorts(db, split=None, snapshot=None):
-    seen = set()
+    if split not in (None, "development", "finals", "replication"):
+        raise ValueError("未知的评估划分")
+    repeat = split == "replication"
+    seen = ({g.match for b in cohorts(db) for g in b.reference + b.target} if repeat else set())
     selected = []
-    for record in table("calendar.csv"):
-        if split and split != ("finals" if record["league"] == FINALS else "development"):
+    for record in table("replication.csv" if repeat else "calendar.csv"):
+        if not repeat and split and split != ("finals" if record["league"] == FINALS else "development"):
             continue
-        group = partition(db, record["league"], record["stage"], record["patch"], record["next_patch"])
+        group = partition(db, record["league"], record["stage"], record["patch"], record["next_patch"],
+                          reference_days=2 if repeat else 3)
+        if repeat and (not group or group.league == FINALS or len({g.start[:10] for g in group.target}) != 1):
+            raise ValueError("复查仅允许未入选的春夏三日窗口")
         if not group or group.fingerprint != record["membership_sha256"]:
             raise ValueError("参赛小局或时序已变化，请重新审计")
         if not group.reference[-1].start < record["reference_end"] < group.target[0].start:
@@ -166,6 +174,6 @@ def cohorts(db, split=None, snapshot=None):
         if snapshot is not None:
             verify_source(snapshot, group, record)
         selected.append(group)
-    if not selected or sum(w.league == FINALS for w in selected) != int(split != "development"):
+    if not selected or sum(w.league == FINALS for w in selected) != int(split in (None, "finals")):
         raise ValueError("缺少开发或年度总决赛窗口")
     return selected

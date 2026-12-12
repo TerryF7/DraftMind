@@ -176,7 +176,7 @@ def evaluate(db, split, draws):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=("development", "finals"), default="development")
+    parser.add_argument("--split", choices=("development", "finals", "replication"), default="development")
     parser.add_argument("--shuffle", type=int, default=100)
     args = parser.parse_args()
     with closing(connect()) as db:

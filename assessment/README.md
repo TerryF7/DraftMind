@@ -197,3 +197,13 @@ uv run --locked python -m assessment.priorities --split finals --run dual-finals
 ```
 
 实验 29 在同一对英雄上分别改变红方、蓝方的可用替补，两组题各交换一次。无批次时验证固定选择、只看一方与同时看双方的规则。显式调用后，去掉 `--live` 可离线重算。`deny` 和 `protect` 分别统计对方受限、己方自保两次都对的比例，`complete` 要求同局四题全部正确。各题使用独立请求，按局汇总。
+
+## 不重叠的短窗口复查
+
+```bash
+uv run --locked python -m assessment.conditional --split replication --shuffle 100
+uv run --locked python -m assessment.robustness --split replication --shuffle 100
+uv run --locked python -m assessment.ranking --split replication
+```
+
+[复查日历](replication.csv)保留原协议下仅有三个比赛日、未进入任何原窗口的 2026 年春夏常规赛分段。前两日为参考、第三日为目标，首尾相距 2–4 天。8 段共 45 场 180 局参考、23 场 95 局目标，包括编号组 24 局、S 30 局、A 31 局、B 10 局。夏季第三轮的 S/A 按 [KPL 7 月 29 日赛前公告](https://www.sina.cn/news/detail/5325831198999889.html)核对。当局选手在参考期有同队记录的出场位为 660/950。没有逐场公开时间核验，仅用作补充回溯。默认开发和年度总决赛窗口不变。

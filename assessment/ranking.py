@@ -138,7 +138,7 @@ def evaluate(db, split, run=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=("development", "finals"), default="development")
+    parser.add_argument("--split", choices=("development", "finals", "replication"), default="development")
     parser.add_argument("--run", help="实验 09 的完整本机批次名，始终离线")
     args = parser.parse_args()
     with closing(connect()) as db:
