@@ -34,7 +34,7 @@ class Intervention:
     used: tuple[frozenset, frozenset]
     hot: str
     saved: str
-    planned_gain: int | None = None
+    planned_gain: int
 
     @property
     def remaining(self):
@@ -61,13 +61,13 @@ def interventions(db, batch, game):
             yield Intervention(g, camp, prior, a.ids[hot], a.ids[saved], scores[saved] - scores[hot])
 
 
-def continuation(sim, case, first, opening_camp, opponent, *, one_game=False):
+def continuation(sim, case, first, opening_camp, opponent):
     """下标 0 是做决策的战队，开局阵营交替。下一局只继承双方自己的选用消耗。"""
     if first not in (case.hot, case.saved) or opening_camp not in (0, 1) or opponent not in OPPONENTS:
         raise ValueError("跨局对照条件不符")
     played = [spend(case.used[0], (first,)), case.used[1]]
     teams = [[], []]
-    for step in range(1 if one_game else case.remaining):
+    for step in range(case.remaining):
         own_camp = (opening_camp + step) % 2
         order = (own_camp, 1-own_camp)
         pools = tuple(played[t] for t in order)
@@ -90,7 +90,7 @@ def outcome(teams, first, weights):
             "difference": current + sum(later) - other}
 
 
-def contrast(sim, case, opponent, peers, size, *, include_next=False):
+def contrast(sim, case, opponent, peers, size):
     """先在相同换边条件下做差，再把两种开局取平均。任一条未完成则不比较分值。"""
     paths = [(continuation(sim, case, case.hot, camp, opponent),
               continuation(sim, case, case.saved, camp, opponent)) for camp in (0, 1)]
@@ -105,10 +105,6 @@ def contrast(sim, case, opponent, peers, size, *, include_next=False):
         right = outcome(alternative, case.saved, weights)
         for k in left:
             changes[k].append(right[k] - left[k])
-        if include_next:
-            changes["next_difference"].append(
-                outcome(tuple(side[:1] for side in alternative), case.saved, weights)["difference"]
-                - outcome(tuple(side[:1] for side in original), case.hot, weights)["difference"])
         if size:
             now = outcome(original, case.hot, peers)
             changed = outcome(alternative, case.saved, peers)

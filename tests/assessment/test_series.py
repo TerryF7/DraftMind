@@ -65,25 +65,3 @@ def test_peer_counts_never_control_replies_and_failed_paths_have_no_score(monkey
     assert left["total"] == left["current"] + left["later"]
     monkeypatch.setattr(series, "play", lambda *args: ((), ((), ())))
     assert series.contrast(sim, case, "hot", Counter(), 5) == {"completed": 0}
-
-def test_lookahead_never_accepts_an_opening_loss_or_hidden_peer_data(monkeypatch):
-    from assessment import lookahead
-    from dataclasses import replace
-
-    _, case = example()
-    base = replace(case, saved=case.hot)
-    fake = {base.hot: (0, 0), "A": (-1, 9), "B": (0, 1), "C": (1, 1), "D": None}
-    monkeypatch.setattr(lookahead, "preview", lambda _, x: fake[x.saved])
-    assert lookahead.choose(None, base, [base.hot, "A", "D"])[0] == base
-    selected, change = lookahead.choose(None, base, [base.hot, "A", "B", "C", "D"])
-    assert selected.saved == "C" and change == (1, 1)
-
-
-def test_lookahead_keeps_non_interventions_in_all_slots():
-    from assessment.lookahead import evaluate
-
-    with closing(connect()) as db:
-        study = evaluate(db, "finals")["overall"]
-    assert study["slots"] == 272 and study["ties"] == 29 and study["changed"] == 3
-    assert study["all"]["other_series"]["n"] == 30
-    assert study["on_change"]["other_series"]["n"] == 3
