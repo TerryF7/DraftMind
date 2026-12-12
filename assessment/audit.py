@@ -8,6 +8,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 from .cohorts import DATABASE, LEAGUES, cohorts, connect
+from .records import roster_coverage, verify_public
 
 
 def _count(db, sql):
@@ -82,9 +83,11 @@ def audit(path=DATABASE, snapshot=None):
         full = integrity(db)
         rows = []
         for batch in cohorts(db, snapshot=evidence):
+            verify_public(db, batch)
             rows.append({
                 "key": batch.key, "split": batch.split, "stage": batch.stage,
                 "reference": coverage(db, batch.reference), "target": coverage(db, batch.target),
+                "same_team_players_seen": dict(Counter(roster_coverage(db, batch))),
             })
         events = {}
         for league in LEAGUES:
