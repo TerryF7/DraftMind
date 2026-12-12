@@ -43,3 +43,19 @@ uv run --locked python -m assessment.structure --split finals --shuffle 100
 `assessment.scenarios.scenarios` 从禁选集合构造模拟局面。2026 年普通局按[赛事规则第 6 节](https://pvp.qq.com/web201706/newsdetail.shtml?tid=792782)和工作台的阵营、禁选次序执行，元流之子不同形态的禁用与选用分开检查。同队同类内按固定哈希排列，形态冲突时优先安排禁用、推后选用。得到的第 16 手末禁、第 18 手蓝方双选开始和第 20 手红方末选均不代表录像中真实发生的时点。没有用下一手或赛果判定答案。
 
 候选只含本窗口参考期内有完整单方阵容分路证据的英雄。剔除当前局已占用、同队本系列赛此前已选及形态互斥英雄，禁用时按对手此前已选排除。该集合是练习范围，不等于比赛服完整合法池。已确认英雄的名称来自可见动作，分路取自参考期，未使用后来更新的图鉴、目标局赛后分路或真实分配。模拟输入不附加对局标识、战队、人员、胜负或未展示的行动。模拟结果不能外推成真实逐手复现率。
+
+## 红方末选的推荐质量
+
+从仓库根目录执行。默认只运行合成对照。用户在 BP 助手中保存模型连接后，显式使用 `--live` 才向该服务发送模拟局面和候选，可能产生费用。开发与正式批次须分开命名。
+
+```bash
+uv run --locked python -m assessment.recommend
+uv run --locked python -m assessment.recommend --split development --run pick-dev --live --limit 3
+uv run --locked python -m assessment.recommend --split development --run pick-dev --live
+uv run --locked python -m assessment.recommend --split development --run pick-dev
+uv run --locked python -m assessment.recommend --split finals --run pick-finals --live
+```
+
+复用工作台自动分析入口和结构化输出校验，只开启英雄建议。各题共享同一参考口径，不使用全库数据工具。候选按 ID 排序，另做倒序和局面换位。用最大匹配独立复核首选和名单，见[任务与基线](results.md)。`overall.first` 为原题首选补齐率，`first_if_valid` 只看成功返回的原题，`reverse_both` 与 `switch_both` 是配对任务同时完成率。各自的 `n` 是纳入局数，`series` 是有样本的系列赛数。按联赛、分组或逐局查看可用 `by_league`、`by_group` 和 `games`。
+
+`--jobs` 控制并发，默认 4、最多 8。每条结果以局面、提示和题型的散列值索引，保留模型名、状态、耗时与英雄 ID，不保存密钥、服务地址、原始请求或理由。结果写入本机 `data/assessment/responses-<批次名>.json`，不随仓库发布。重复使用相同命令只补尚未请求的题，同一批次请勿并行启动。失败和中断均保留。更换模型、局面或提示请换批次。去掉 `--live` 可复算完整批次，不会发起请求。局面为模拟练习，不能据此评价解释文本的真实性、教练意图或实战胜率。
