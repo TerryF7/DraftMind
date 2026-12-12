@@ -1,17 +1,34 @@
-"""合成对照中，相同次数的队友关系可以有不同的对手次数。"""
+"""热度相同时的真实共现及保持分路、阵营和英雄边际的置换。"""
 
-from fractions import Fraction
-from types import SimpleNamespace
+import random
+from collections import Counter
+from contextlib import closing
 
-from assessment.partnership import build
+from assessment.cohorts import cohorts, connect
+from assessment.partnership import Pairs, _shuffle, build
 
 
-def test_discount_common_opponents_and_preserve_side_symmetry(monkeypatch):
-    games = [("ab", "cd"), ("ac", "be")]
-    monkeypatch.setattr("assessment.partnership.draft",
-                        lambda db, i: SimpleNamespace(picks=games[i]))
-    score = build(None, SimpleNamespace(reference=[SimpleNamespace(id=i) for i in range(2)]))
-    assert score(("ab", "xy"), ()) == (1, 0)
-    assert score(("cd", "xy"), ()) == (1, Fraction(1, 3))
-    assert score(("yx", "dc"), ()) == score(("cd", "xy"), ())
-    assert score(("xy", "kl"), ()) == (0, 0)
+def test_equal_marginal_popularity_need_not_mean_equal_partnerships():
+    # 合成历史中 a、b 各出现两次，只有这两人曾在同一队。
+    pairs = Pairs(Counter("aabbccdd"), Counter({frozenset("ab"): 1}))
+    assert pairs(("ab", "cd"), ()) == (8, 1)
+    assert pairs(("ac", "bd"), ()) == (8, 0)
+    assert pairs(("dc", "ba"), ()) == (8, 1)
+
+
+def test_shuffled_references_preserve_slots_and_hero_counts():
+    games = [list("abc"), list("def"), list("gah")]
+    strata = {"blue": [(0, 0), (1, 0), (2, 0)], "red": [(0, 1), (1, 1), (2, 1)]}
+    _shuffle(games, strata, random.Random(9))
+    assert [x[2] for x in games] == list("cfh")
+    assert sorted(x[0] for x in games) == list("adg")
+    assert sorted(x[1] for x in games) == list("abe")
+    assert all(len(set(row)) == 3 for row in games)
+
+    with closing(connect()) as db:
+        batch = cohorts(db, "development")[0]
+        observed = build(db, batch)
+        synthetic = build(db, batch, random.Random(5))
+    assert synthetic.total == observed.total
+    assert synthetic.allied != observed.allied
+    assert sum(observed.allied.values()) == sum(synthetic.allied.values()) == 20 * len(batch.reference)

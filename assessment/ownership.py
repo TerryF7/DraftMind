@@ -1,10 +1,6 @@
 """同位置互换的配对比较。只评价近期选择的可区分性。"""
 
-import argparse
-import json
-from contextlib import closing
-
-from .cohorts import cohorts, connect
+from .cohorts import cohorts
 from .contrasts import alternatives, diagnostic_labels, states
 from .estimates import interval, mean
 from .records import squads, verify_public
@@ -53,10 +49,3 @@ def evaluate(db, build, split):
                           for value in sorted({r[key] for r in rows})} for key in ("league", "group")},
         "games": rows,
     }
-
-
-def run(build):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=("development", "finals"), default="development")
-    with closing(connect()) as db:
-        print(json.dumps(evaluate(db, build, parser.parse_args().split), ensure_ascii=False, indent=2))
