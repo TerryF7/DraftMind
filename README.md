@@ -98,9 +98,17 @@ uv run --locked python -m data.kpl_dataset update
 
 ## KPL 评估
 
-在仓库根目录运行 `uv run --locked python -m assessment --split finals`，离线查看发布库校验、分组、阵容结构、模拟任务基线及参考期敏感性。开发回溯使用 2026 年春夏常规赛，正式留出使用年度总决赛擂台赛的 35 局。详细数据审计用 `uv run --locked python -m assessment.audit`。
+在仓库根目录运行以下命令。三项均可离线完成，默认输出不需要模型连接。
 
-推荐评估覆盖补位、连续双选、末禁、末选空间和结构化证据核对。模拟题使用已核实的禁选集合，不假设已知真实手序。只有单项命令显式启用 `--live` 时才会调用本机配置的模型。详见[评估协议](assessment/README.md)和[验证结果](assessment/results.md)。
+```sh
+uv run --locked python -m assessment.audit --include-replication
+uv run --locked python -m assessment --split finals
+uv run --locked python -m assessment.phase4 --split finals
+```
+
+第一项核对发布库、参考期与目标期。第二项评估分路结构、模拟补位、连续双选、末禁和证据核对。第三项按相同局面比较不同参考比赛日、战队依赖、职业选择偏好、双方可选空间与检索覆盖。提供本机已完成的批次名后，报告还可对照模型交付和等长名单的排序表现。
+
+开发回溯使用 2026 年春夏常规赛，另选不重叠的系列赛做短窗口复查。年度总决赛擂台赛的 35 局用于留出报告。模拟题使用真实禁选集合，手序无法确认时不按真实下一手判分。统计偏好与阵容结构不能直接换算成胜率。只有单项命令显式启用 `--live` 时才会调用本机配置的模型。详见[评估协议](assessment/README.md)和[验证结果](assessment/results.md)。
 
 ## 测试与构建
 

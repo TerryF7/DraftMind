@@ -19,6 +19,28 @@ uv run --locked python -m assessment --split finals \
 
 每项分别展示全部可评题与成功返回的子集。有效题基线也只在相同局面计算。多次请求组成的任务需全部返回有效结果才进入有效子集。服务失败在全题列中记零，缺少某条记录时拒绝出分。不同任务的目标和单位各异，不加权成总分。
 
+## 偏好、选择空间和检索对照
+
+```bash
+uv run --locked python -m assessment.phase4 --split development
+uv run --locked python -m assessment.phase4 --split replication
+uv run --locked python -m assessment.phase4 --split finals
+```
+
+三个命令都只在本地计算，输出 Markdown。先核对日历与证据摘要，再按同一目标局复算终局遮盖、全部位置损失、分组、移除对阵双方、参考期长短与工作台检索覆盖。开发和年度总决赛另报双方的选择空间。区间按系列赛重采样，窗口敏感性另按整个参考窗口重采样。
+
+完成下文相应的本地批次后，可以任选参数追加实测成绩。每个参数只接受已完成且题面一致的批次名，缺失或不匹配会停止出分，不会自动连接模型。双日复查只接受独立排序批次。
+
+```bash
+uv run --locked python -m assessment.phase4 --split finals \
+  --pick pick-finals --ban ban-finals --reserve reserve-finals \
+  --information info-finals --priorities dual-finals \
+  --panel panel-finals --density counts-finals
+uv run --locked python -m assessment.phase4 --split replication --information info-replication
+```
+
+推荐按任务分别核查，[指标与结论](results.md)列出了适用边界。独立排序只测职业偏好，工作台建议同时承担结构和战术要求。工作台排序只作诊断。每种对比的增量都来自相同局面，原始名单和等长截断并列展示。
+
 ## Phase 0 数据与时间审计
 
 从仓库根目录运行 `uv run --locked python -m assessment.audit`。命令只读[发布库](../data/kpl-data.sqlite3)，输出 JSON，包含文件摘要、各赛事的局数和禁选覆盖、每个参考期与目标期的起止时间和分组分母。另有本地完整分析快照时，`--snapshot 路径` 可复核公告、官方赛程完赛时间和比赛服版本状态。
@@ -251,7 +273,7 @@ uv run --locked python -m assessment.shortlist --split finals --panel panel-fina
 
 ## 全位置偏好评分
 
-运行 `uv run --locked python -m assessment.open_pool --split finals`，可改用 `development` 或 `replication`。实验 36 对每局双方各遮一名英雄，遍历十个位置。参考期未出场的英雄合并为一个类别，无法比较该类别内部的排序。`calibration` 给出每个窗口的参考期逐场留出统计和排除的禁用异常。`lane_gain` 为增加分路后的对数损失改善，`pair_gain` 为在分路基础上加搭档的改善，后缀 `_brier` 表示用多类别平方误差计算，后缀 `_other` 表示分配给未见类别的平均概率。
+运行 `uv run --locked python -m assessment.open_pool --split finals`，可改用 `development` 或 `replication`。实验 36 在每局一次只遮一名英雄，遍历双方十个位置。参考期未出场的英雄合并为一个类别，无法比较该类别内部的排序。`calibration` 给出每个窗口的参考期逐场留出统计和排除的禁用异常。`lane_gain` 为增加分路后的对数损失改善，`pair_gain` 为在分路基础上加搭档的改善，后缀 `_brier` 表示用多类别平方误差计算，后缀 `_other` 表示分配给未见类别的平均概率。
 
 实验 37 已替代单次平滑的未见概率。`other` 是参考期内逐场留出得到的全池未见概率，`other_given_outside` 和 `other_given_absent` 分别是有池但选择在池外、没有可补位池时的未见概率。`_novelty_brier` 只对是否未见的二元事件计分。当前入口输出校准后的分布，实验 36 的原有结果见[验证结果](results.md)。
 
