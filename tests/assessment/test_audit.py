@@ -1,0 +1,69 @@
+"""修订库与隔离副本上的集合、范围和时间反例。"""
+
+import sqlite3
+from contextlib import closing
+from datetime import date
+
+import pytest
+
+from assessment import cohorts as data
+from assessment.audit import audit, integrity
+
+
+def test_corrected_release_keeps_coverage_separate_from_verified_order():
+    result = audit()
+    assert result["integrity"]["checked_since_2020"] == 10027
+    targets = [row["target"] for row in result["windows"] if row["split"] == "development"]
+    assert sum(row["games"] for row in targets) == 129
+    finals, = [row for row in result["windows"] if row["split"] == "finals"]
+    assert finals["reference"]["games"] == 30
+    assert (finals["target"]["games"], finals["target"]["actions"], finals["target"]["exact"]) == (35, 700, 0)
+    assert not result["snapshot_checked"]
+
+
+def test_league_patch_and_entire_series_are_isolated():
+    with closing(data.connect()) as db:
+        windows = data.cohorts(db)
+        seen = set()
+        for group, record in zip(windows, data.table("calendar.csv"), strict=True):
+            assert group.reference[-1].start[:10] < group.target[0].start[:10]
+            assert len({g.start[:10] for g in group.reference}) == 3
+            first, last = group.reference[0].start[:10], group.target[-1].start[:10]
+            assert record["patch"] < first < last < record["next_patch"]
+            assert (date.fromisoformat(last) - date.fromisoformat(first)).days <= 8
+            for part in (group.reference, group.target):
+                matches = {g.match for g in part}
+                assert not seen & matches
+                seen.update(matches)
+                for mid in matches:
+                    all_ids = {row[0] for row in db.execute("SELECT game_id FROM games WHERE match_id=?", (mid,))}
+                    assert all_ids == {g.id for g in part if g.match == mid}
+        grades = {g.group for group in windows for g in group.target}
+        assert grades == {"编号组", "S", "A", "B", "大师对精英"}
+
+
+def test_membership_drift_late_evidence_and_duplicate_windows_are_rejected(monkeypatch):
+    original = data.table
+    with closing(data.connect()) as db:
+        for field, value, reason in [("membership_sha256", "bad", "参赛小局"),
+                                     ("reference_end", "2026-10-10 17:00:00", "重叠")]:
+            rows = original("calendar.csv")
+            rows[-1][field] = value
+            monkeypatch.setattr(data, "table", lambda name: rows if name == "calendar.csv" else original(name))
+            with pytest.raises(ValueError, match=reason):
+                data.cohorts(db, "finals")
+        rows = original("calendar.csv") * 2
+        with pytest.raises(ValueError, match="重复进入"):
+            data.cohorts(db, "finals")
+
+
+def test_ordinary_game_needs_all_ten_matching_picks():
+    with closing(data.connect()) as source, closing(sqlite3.connect(":memory:")) as copy:
+        source.backup(copy)
+        copy.row_factory = sqlite3.Row
+        copy.execute("""
+            DELETE FROM bp_actions WHERE action='pick' AND game_id=(
+                SELECT game_id FROM games WHERE league_id='20260004' AND bo=5 LIMIT 1)
+        """)
+        with pytest.raises(ValueError, match="unmatched_picks"):
+            integrity(copy)

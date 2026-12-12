@@ -70,6 +70,10 @@ uv run --locked python -m data.kpl_dataset update
 
 脚本会保留已收录的比赛和历史录像核验，同步更新 `data/` 下的 SQLite、JSONL、赛事覆盖表和最近一局样例。如果本地已有这三个发布文件和接口响应归档，可以加 `--offline` 离线执行增量更新，或用 `--archive` 指定归档路径。
 
+## KPL 评估
+
+在仓库根目录运行 `uv run --locked python -m assessment.audit`，离线检查发布库、赛程切分、禁选证据和分组覆盖。开发回溯使用 2026 年春夏常规赛，正式留出使用 2026 年度总决赛擂台赛的 35 局。详见[评估协议](assessment/README.md)。
+
 ## 测试与构建
 
 前端单元测试和生产构建在 `web/` 目录下执行（构建产物输出至 `web/dist/`）：
