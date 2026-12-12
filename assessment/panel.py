@@ -97,7 +97,15 @@ async def plans(db, split):
 ANONYMOUS = "\n这是脱敏模拟题，赛事名与日期未提供。只使用本题的局面与匿名计数。"
 
 
-def public_payload(snapshot):
+COUNTS_GUIDANCE = (
+    "\n若 bpEvidence 含 candidateCounts，其中 appearances 为该英雄在同一参考期的出场局数，"
+    "together 为按 history 中红方已选顺序与每位队友同队的局数，未提供的统计未知。"
+    "它们只反映近期偏好，不作为胜负依据。"
+)
+Profiles = tuple[tuple[int, tuple[int, ...]], ...]
+
+
+def public_payload(snapshot, profiles: Profiles | None = None):
     """从零构造发送字段。比赛、战队、选手、日期、自由文本与系列赛白名单一律不转发。"""
     fields = ("side", "kind", "heroId", "hero", "lanes")
     context = {
@@ -112,6 +120,19 @@ def public_payload(snapshot):
         context["bpEvidence"] = {"rows": [
             {k: r[k] for k in keys} for r in snapshot["bpEvidence"]["rows"]
         ]}
+    if profiles:
+        rows = []
+        for hero, (seen, pairs) in zip(context["legalHeroes"], profiles, strict=True):
+            if (len(pairs) not in (0, 4) or type(seen) is not int or not 0 <= seen <= snapshot["bpEvidence"]["games"]
+                    or any(type(n) is not int or n < 0 or n > seen for n in pairs)):
+                raise ValueError("候选统计必须是经过核对的非负整数")
+            row = {"id": hero["id"], "appearances": seen}
+            if pairs:
+                row["together"] = list(pairs)
+            rows.append(row)
+        if len({len(r) for r in rows}) != 1:
+            raise ValueError("所有候选的统计列必须相同")
+        context["bpEvidence"]["candidateCounts"] = rows
     return {"context": context, "recommendations": True, "winEstimate": False}
 
 
@@ -119,6 +140,7 @@ def public_payload(snapshot):
 class AnonymousModel:
     model: object
     snapshot: str
+    profiles: Profiles | None = None
 
     def with_structured_output(self, schema, **kwargs):
         if schema is not analysis.ModelAnalysis:
@@ -135,7 +157,9 @@ class AnonymousModel:
             instructions = analysis.INSTRUCTIONS + ANONYMOUS
             if "bpEvidence" in snapshot:
                 instructions += "\n" + prompts.RELATION_GUIDANCE
-            body = json.dumps(public_payload(snapshot), ensure_ascii=False)
+            if self.profiles is not None:
+                instructions += COUNTS_GUIDANCE
+            body = json.dumps(public_payload(snapshot, self.profiles), ensure_ascii=False)
             return await target.ainvoke([SystemMessage(content=instructions), HumanMessage(content=body)])
 
         return RunnableLambda(send)
@@ -144,10 +168,11 @@ class AnonymousModel:
 @dataclass(frozen=True)
 class AnonymousLimit(OutputLimit):
     snapshot: str
+    profiles: Profiles | None = None
 
     def chat_model(self, client, *, max_tokens):
         model = super().chat_model(client, max_tokens=max_tokens)
-        return AnonymousModel(model, self.snapshot)
+        return AnonymousModel(model, self.snapshot, self.profiles)
 
 
 class Panel(Workbench):
@@ -159,11 +184,15 @@ class Panel(Workbench):
 
     @staticmethod
     async def ask(task, connection):
-        ctx = task.case.context
-        if canonical(await prompts.model_snapshot(ctx)) != task.snapshot:
-            raise ValueError("实测前检索快照有变，请重新核对")
-        request = analysis.AnalysisRequest(context=ctx, recommendations=True, winEstimate=False)
-        return await _recommendations(request, AnonymousLimit(connection, LIMITS[task.label], task.snapshot))
+        return await ask_anonymous(task, connection, LIMITS[task.label])
+
+
+async def ask_anonymous(task, connection, limit, profiles=None):
+    ctx = task.case.context
+    if canonical(await prompts.model_snapshot(ctx)) != task.snapshot:
+        raise ValueError("实测前检索快照有变，请重新核对")
+    request = analysis.AnalysisRequest(context=ctx, recommendations=True, winEstimate=False)
+    return await _recommendations(request, AnonymousLimit(connection, limit, task.snapshot, profiles))
 
 
 def compare(rows, labels):
@@ -176,22 +205,22 @@ def compare(rows, labels):
     return estimates
 
 
-def summary(rows):
+def summary(rows, labels=LIMITS, pairs=PAIRS):
     arms = {}
-    for label in LIMITS:
+    for label in labels:
         arms[label] = {k: interval((r["match"], r[label][k]) for r in rows)
                        for k in ("valid", "completion", "rank", "fallback", "ms")}
-    times = {k: [r[k]["ms"] for r in rows if r[k]["ms"] is not None] for k in LIMITS}
+    times = {k: [r[k]["ms"] for r in rows if r[k]["ms"] is not None] for k in labels}
     return {"median_ms": {k: median(t) if t else None for k, t in times.items()},
-            "arms": arms, "paired": {k: compare(rows, labels) for k, labels in PAIRS.items()}}
+            "arms": arms, "paired": {k: compare(rows, labels) for k, labels in pairs.items()}}
 
 
-def grade(index, tasks, replies):
+def grade(index, tasks, replies, *, protocol=Panel, labels=LIMITS, pairs=PAIRS):
     rows = defaultdict(dict)
     for t in tasks:
         c = t.case
         sample, _ = original(index, c)
-        reply = replies[Panel.digest(t)]
+        reply = replies[protocol.digest(t)]
         row = rows[c.game.id]
         valid = int(reply.status == "ok")
         rank = fallback = None
@@ -203,8 +232,9 @@ def grade(index, tasks, replies):
         row[t.label] = {"valid": valid, "completion": int(valid and reply.ids[0] in finishers(c.context)),
                         "rank": rank, "fallback": fallback, "ms": reply.ms}
     data = list(rows.values())
-    return {"overall": summary(data), "supported": summary([r for r in data if r["supported"]]),
-            "by_league": {k: summary([r for r in data if r["league"] == k])
+    return {"overall": summary(data, labels, pairs),
+            "supported": summary([r for r in data if r["supported"]], labels, pairs),
+            "by_league": {k: summary([r for r in data if r["league"] == k], labels, pairs)
                           for k in sorted({r["league"] for r in data})}, "games": data}
 
 

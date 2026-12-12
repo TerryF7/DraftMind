@@ -102,14 +102,21 @@ def evaluate(db, split, source, run):
     else:
         raise ValueError("未知的名单来源")
     meta, replies = asyncio.run(collect(tasks, journal_path(run), protocol=protocol))
+    answers = grouped_replies(tasks, replies, protocol, labels)
+    return {"source": source, "split": split, "calls": meta,
+            **grade(indices(db, split), cases, answers, labels, contrasts)}
+
+
+def grouped_replies(tasks, replies, protocol, labels):
     answers = defaultdict(dict)
     for t in tasks:
         if t.label not in labels:
             continue
-        game = t.game if source == "information" else t.case.game
+        game = t.game if protocol is OrderProtocol else t.case.game
+        if t.label in answers[game.id]:
+            raise ValueError("同一位置的回答组重复")
         answers[game.id][t.label] = replies[protocol.digest(t)]
-    return {"source": source, "split": split, "calls": meta,
-            **grade(indices(db, split), cases, answers, labels, contrasts)}
+    return answers
 
 
 if __name__ == "__main__":
