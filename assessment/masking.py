@@ -38,8 +38,8 @@ def pool(allies, enemies, banned, spent, counts):
                  if h not in blocked and assign(allies + (h,), counts).status == "covered")
 
 
-def masks(db, batch):
-    counts, _ = lane_reference(db, batch)
+def masks(db, batch, *, include=None):
+    counts, _ = lane_reference(db, batch, include=include)
     for game, draft, used in states(db, batch):
         for camp, own in enumerate(draft.picks):
             opponents = draft.picks[1 - camp]

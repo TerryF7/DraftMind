@@ -155,3 +155,5 @@ uv run --locked python -m assessment.conditional --split finals --shuffle 100
 ```
 
 对每局十名已选英雄轮流遮盖，按分路和全局 BP 约束建立可替代的候选池。按实验 21 计算真实英雄的负对数概率。先看 `overall.slots` 的可评位置数、`excluded` 的排除原因及 `gain.n` 的有效局数。再看 `gain` 相对热度的配对改善及 `shuffled` 的打乱对照。只依据参考期和此时给定的其余九人完成条件复盘，未假定下一手或最佳操作。
+
+用 `uv run --locked python -m assessment.robustness --split finals --shuffle 100` 在同一窗口核查局号热度、受全局 BP 限制的搭档置换、逐场移除参考证据三种影响。改为 `--split development` 查看春夏。报告中的 `over_shuffled` 按同局实际损失与该局多次打乱后的平均损失配对，`moved` 为实际移动的参考槽位比例。`permanent` 与 `drop_one` 只针对删除任一场参考后都可评的位置。

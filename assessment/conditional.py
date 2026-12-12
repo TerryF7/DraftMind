@@ -22,9 +22,12 @@ class Counts:
     together: Counter
 
 
-def reference(db, batch):
+def reference(db, batch, *, include=None):
     records, strata = [], defaultdict(list)
-    for i, game in enumerate(batch.reference):
+    for game in batch.reference:
+        if include is not None and game.match not in include:
+            continue
+        i = len(records)
         rows = appearances(db, game.id)
         if len(rows) != 10 or [a[0] for a in rows] != [1] * 5 + [2] * 5:
             raise ValueError("参考期阵容缺失")
@@ -45,6 +48,10 @@ def statistics(source, rng=None):
                 (i, a), (j, b) = rng.sample(positions, 2)
                 if games[i][a] not in games[j] and games[j][b] not in games[i]:
                     games[i][a], games[j][b] = games[j][b], games[i][a]
+    return from_games(games)
+
+
+def from_games(games):
     counts = Counts(Counter(), (Counter(), Counter()), Counter())
     for game in games:
         counts.seen.update(game)
