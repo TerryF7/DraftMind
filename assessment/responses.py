@@ -13,7 +13,8 @@ from openai import APIStatusError
 from pydantic import BaseModel, ConfigDict, Field
 
 from bpmind import analysis, model_store, prompts
-from bpmind.coach import CoachError, HeroId
+from bpmind.coach import CoachError
+from bpmind.contracts import HeroId
 
 from .scenarios import valid_list
 

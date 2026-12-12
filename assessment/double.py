@@ -6,7 +6,7 @@ from collections import Counter
 from contextlib import closing
 from dataclasses import replace
 
-from bpmind.coach import Action, Context
+from bpmind.contracts import Action, Context
 
 from .cohorts import connect
 from .continuations import after, pairs, preferred

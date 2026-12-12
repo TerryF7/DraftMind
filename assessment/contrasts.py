@@ -8,7 +8,7 @@ from contextlib import closing
 from itertools import product
 from typing import get_args
 
-from bpmind.tools.legal_heroes import Lane
+from bpmind.contracts import Lane
 from data.kpl_dataset.release.bp_history import blocked_by_pick
 
 from .cohorts import cohorts, connect
