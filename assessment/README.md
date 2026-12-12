@@ -146,3 +146,12 @@ uv run --locked python -m assessment.reserve --split finals --run reserve-finals
 模拟第 17 手。红方先选，蓝方在自己的候选池内连选两人，红方还有一次末选。只考虑蓝方最终可各占一路的组合。按蓝方能让红方剩余备选最少的回复计数。`held` 统计模型首选能保留几个末选，`regret` 是同局能保留的最大数减去这一数值。后缀 `_if_valid` 只纳入已成功返回的名单。两侧合法池按各队的往局消耗分别计算。工作台只看到当前手的红方池，评估器用双方候选池计算压力，不能把最坏情形当作蓝方的真实行为预测。
 
 开发集还可用 `uv run --locked python -m assessment.reserve --expanded --run reserve-long --live` 将本次输出上限设为 2,400 tokens 做交付诊断，需另起批次。复算时保留 `--expanded` 并移除 `--live`。该设置不适用于正式集。
+
+## 终局遮盖与职业选择偏好
+
+```bash
+uv run --locked python -m assessment.conditional --split development --shuffle 100
+uv run --locked python -m assessment.conditional --split finals --shuffle 100
+```
+
+对每局十名已选英雄轮流遮盖，按分路和全局 BP 约束建立可替代的候选池。按实验 21 计算真实英雄的负对数概率。先看 `overall.slots` 的可评位置数、`excluded` 的排除原因及 `gain.n` 的有效局数。再看 `gain` 相对热度的配对改善及 `shuffled` 的打乱对照。只依据参考期和此时给定的其余九人完成条件复盘，未假定下一手或最佳操作。
