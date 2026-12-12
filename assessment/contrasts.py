@@ -18,11 +18,15 @@ from .records import appearances, draft, verify_public
 LANES = get_args(Lane)
 
 
-def lane_reference(db, batch):
+def lane_reference(db, batch, *, include=None):
     verify_public(db, batch)
+    if include is not None and not set(include) <= {game.match for game in batch.reference}:
+        raise ValueError("分路参考不得加入窗口外系列赛")
     counts = defaultdict(Counter)
     skipped = 0
     for game in batch.reference:
+        if include is not None and game.match not in include:
+            continue
         seen = appearances(db, game.id)
         for side in (1, 2):
             roles = {hero: role for camp, hero, _, role in seen if side == camp}

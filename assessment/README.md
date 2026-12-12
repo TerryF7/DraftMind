@@ -100,3 +100,14 @@ uv run --locked python -m assessment.evidence --split finals --run evidence-fina
 这是评估用的独立结构化测验。每题给出模拟红方四人、参考分路、一个指定队友以及候选与该队友的共同出场和总出场次数。模型须按明确的历史偏好规则选择并照录四项计数，依据不足时全部填空。使用现有连接与结构化输出接口，最大输出 2,400 tokens，不调用工作台的自由文本分析。仅保存选择、计数和请求状态等复算字段。
 
 `decision` 报原题选择或弃答正确率，`cited` 只在有唯一解的原题检查选择及四个数字，`changed_both` 要求交换统计前后都正确，`missing_abstain` 检验撤去关键证据会否正确弃答，`complete` 要求三题全部完成。正式集的交换题和缺失题是从留出局面构造的合成对照。此项区分按题内证据回答与固定偏好，不能判定自然语言战术解释的全部事实。
+
+## 参考期敏感性
+
+```bash
+uv run --locked python -m assessment.sensitivity --split development
+uv run --locked python -m assessment.sensitivity --split finals --run pick-finals
+```
+
+只读离线核验。固定原始系列赛划分，在完整的三日参考期内，分别只保留最后两天、一天或每次剔除一场。日期均为比赛日。可用 `--run` 指向完整的末选批次，在不重问模型的前提下复查原题首选还有没有分路支持。未提供批次时，模型相关统计为无样本。实际分路标签只用于事后报告分路支持情况。
+
+`all_omissions` 统计在每一种单场删除下仍成立的交集。`eligible` 要求至少三个共同可行备选并有不适配的候选。`any_possible` 要求至少一个共同可行备选。`choice_supported` 的分母是原本能补位的首选，`choice_if_possible` 还要求删减后有可行备选。证据消失不会改写原题的交付成绩。
