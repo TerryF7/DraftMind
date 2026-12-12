@@ -230,3 +230,7 @@ uv run --locked python -m assessment.information --split replication --run info-
 运行 `uv run --locked python -m assessment.open_pool --split finals`，可改用 `development` 或 `replication`。实验 36 对每局双方各遮一名英雄，遍历十个位置。参考期未出场的英雄合并为一个类别，无法比较该类别内部的排序。`calibration` 给出每个窗口的参考期逐场留出统计和排除的禁用异常。`lane_gain` 为增加分路后的对数损失改善，`pair_gain` 为在分路基础上加搭档的改善，后缀 `_brier` 表示用多类别平方误差计算，后缀 `_other` 表示分配给未见类别的平均概率。
 
 实验 37 已替代单次平滑的未见概率。`other` 是参考期内逐场留出得到的全池未见概率，`other_given_outside` 和 `other_given_absent` 分别是有池但选择在池外、没有可补位池时的未见概率。`_novelty_brier` 只对是否未见的二元事件计分。当前入口输出校准后的分布，实验 36 的原有结果见[验证结果](results.md)。
+
+## 战队依赖检查
+
+`uv run --locked python -m assessment.cold_start --split finals` 复算实验 38。可改为 `development` 或 `replication`。移除当前双方所有参考系列赛，以场数和局数相同的其他删除组作对照。`cold` 是所有目标局移除双方后搭档相对分路热度的改善。`cold_matched`、`other` 与 `team_gap` 只用存在等量对照的局面。`by_seen` 按当局十人中在原参考期有同队记录的人数分层。后缀 `_windows` 表示改用整个窗口重采样，只有一个窗口时不输出区间。
