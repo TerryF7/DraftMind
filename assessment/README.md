@@ -59,3 +59,13 @@ uv run --locked python -m assessment.recommend --split finals --run pick-finals 
 复用工作台自动分析入口和结构化输出校验，只开启英雄建议。各题共享同一参考口径，不使用全库数据工具。候选按 ID 排序，另做倒序和局面换位。用最大匹配独立复核首选和名单，见[任务与基线](results.md)。`overall.first` 为原题首选补齐率，`first_if_valid` 只看成功返回的原题，`reverse_both` 与 `switch_both` 是配对任务同时完成率。各自的 `n` 是纳入局数，`series` 是有样本的系列赛数。按联赛、分组或逐局查看可用 `by_league`、`by_group` 和 `games`。
 
 `--jobs` 控制并发，默认 4、最多 8。每条结果以局面、提示和题型的散列值索引，保留模型名、状态、耗时与英雄 ID，不保存密钥、服务地址、原始请求或理由。结果写入本机 `data/assessment/responses-<批次名>.json`，不随仓库发布。重复使用相同命令只补尚未请求的题，同一批次请勿并行启动。失败和中断均保留。更换模型、局面或提示请换批次。去掉 `--live` 可复算完整批次，不会发起请求。局面为模拟练习，不能据此评价解释文本的真实性、教练意图或实战胜率。
+
+## 连续双选
+
+```bash
+uv run --locked python -m assessment.double
+uv run --locked python -m assessment.double --split development --run double-dev --live
+uv run --locked python -m assessment.double --split finals --run double-finals --live
+```
+
+蓝方有三名已选英雄时，对全池枚举能补足五路且符合形态互斥的无序英雄对。第 18 手只有第一名被采纳。若仍有可行搭档，更新阵容、占用和候选，再发起第 19 手。第一个请求失败或没有可行搭档的局直接计零，不再产生第二次调用。一个批次有两个本地结果文件，后缀为 `-18` 和 `-19`，两阶段合计受 `--limit` 约束。复算时移除 `--live`。主要指标 `overall.completed` 使用全部合格题作分母。
