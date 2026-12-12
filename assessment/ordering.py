@@ -10,7 +10,7 @@ from langsmith import tracing_context
 from openai import APIError, APIStatusError, APITimeoutError
 from pydantic import Field
 
-from bpmind.coach import HeroId, WireModel
+from bpmind.contracts import HeroId, WireModel
 
 from .cohorts import Game
 from .responses import Reply
