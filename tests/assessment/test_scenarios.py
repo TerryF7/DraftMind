@@ -14,7 +14,7 @@ from data.kpl_dataset.release.bp_history import TURNS, blocked_by_pick
 
 
 def test_side_and_turn_do_not_depend_on_source_order():
-    # 合成：一种元流形态已禁，另一种稍后可以选取。
+    # 在合成局面里，一种元流形态已禁，另一种稍后可以选取。
     fake = Draft((("581", "2", "3", "4", "5"), tuple("67890")),
                  (("582", "10", "11", "12", "13"), ("14", "15", "16", "17", "18")))
     actions = simulated("example", fake)

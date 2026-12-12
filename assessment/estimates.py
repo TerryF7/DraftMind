@@ -10,7 +10,7 @@ def mean(values):
 
 
 def interval(observations, draws=2000):
-    """传入 (系列赛 ID, 数值) 元组；配对比较先在同一局面求差。"""
+    """传入 (系列赛 ID, 数值) 元组。配对比较先在同一局面求差。"""
     clusters = defaultdict(list)
     for match, value in observations:
         if value is not None:

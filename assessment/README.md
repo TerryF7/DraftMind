@@ -1,5 +1,26 @@
 # KPL 评估协议
 
+## 快速运行
+
+```bash
+uv run --locked python -m assessment
+uv run --locked python -m assessment --split finals
+```
+
+默认离线输出 Markdown。先检查发布库，再按选定划分报告已知五人的同队历史覆盖、分组、禁选证据、结构诊断、模拟任务基线和参考期敏感性。未提供本机模型批次时，成绩列显示「—」，不会连接模型。历史实测见[验证结果](results.md)。
+
+下文的单项命令会在本机保存请求状态和可复算字段。完成对应批次后可以一次重算，也可以只传已有的批次名。
+
+```bash
+uv run --locked python -m assessment --split finals \
+  --pick pick-finals --double double-finals --ban ban-finals \
+  --reserve reserve-finals --evidence evidence-finals
+```
+
+每项分别展示全部可评题与成功返回的子集。有效题基线也只在相同局面计算。多次请求组成的任务需全部返回有效结果才进入有效子集。服务失败在全题列中记零，缺少某条记录时拒绝出分。不同任务的目标和单位各异，不加权成总分。
+
+## Phase 0 数据与时间审计
+
 从仓库根目录运行 `uv run --locked python -m assessment.audit`。命令只读[发布库](../data/kpl-data.sqlite3)，输出 JSON，包含文件摘要、各赛事的局数和禁选覆盖、每个参考期与目标期的起止时间和分组分母。另有本地完整分析快照时，`--snapshot 路径` 可复核公告、官方赛程完赛时间和比赛服版本状态。
 
 ## 可用数据
@@ -89,6 +110,8 @@ uv run --locked python -m assessment.budget --run limit-dev --live
 
 仅在开发集对同一局面各请求一次 1,200 和 2,400 tokens 上限的自动分析，题目、提示和本机连接相同。顺序由局面哈希决定，计量请求耗时及产出可用名单的比例。适配器只在此诊断命令内生效。默认工作台和正式评估继续使用原设置。
 
+`uv run --locked python -m assessment.transfer` 对开发集逐场取一道合格末禁题和一道双选题，按系列赛等权，使用相同的两种输出上限。可加 `--run limit-transfer --live` 实测，复算时移除 `--live`。批次后缀分别为 `-first` 和 `-follow`。双选的第二手输入由每种设置各自采纳的第一手决定。
+
 ## 证据读取和弃答
 
 ```bash
@@ -111,8 +134,6 @@ uv run --locked python -m assessment.sensitivity --split finals --run pick-final
 只读离线核验。固定原始系列赛划分，在完整的三日参考期内，分别只保留最后两天、一天或每次剔除一场。日期均为比赛日。可用 `--run` 指向完整的末选批次，在不重问模型的前提下复查原题首选还有没有分路支持。未提供批次时，模型相关统计为无样本。实际分路标签只用于事后报告分路支持情况。
 
 `all_omissions` 统计在每一种单场删除下仍成立的交集。`eligible` 要求至少三个共同可行备选并有不适配的候选。`any_possible` 要求至少一个共同可行备选。`choice_supported` 的分母是原本能补位的首选，`choice_if_possible` 还要求删减后有可行备选。证据消失不会改写原题的交付成绩。
-
-`uv run --locked python -m assessment.transfer` 对开发集逐场取一道合格末禁题和一道双选题，按系列赛等权，使用相同的两种输出上限。可加 `--run limit-transfer --live` 实测，复算时移除 `--live`。批次后缀分别为 `-first` 和 `-follow`。双选的第二手输入由每种设置各自采纳的第一手决定。
 
 ## 红方第四个选择的末选空间
 
