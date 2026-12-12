@@ -166,3 +166,13 @@ uv run --locked python -m assessment.ranking --split finals --run pick-finals
 ```
 
 默认按热度和搭档条件概率的前三名计算实验 23 的两两排序一致率。传入实验 09 的完整批次名可离线复算工作台原题和倒序题。未列英雄之间记平手，`exposed` 为实际有先后之分的比较比例，`model` 和两列基线仅统计有效回答。`fallback_gain` 假定无效时退回搭档规则，在全部可评题上计算相对该规则的差额。工作台未启用这项回退。
+
+## 参考信息对排序的影响
+
+```bash
+uv run --locked python -m assessment.information
+uv run --locked python -m assessment.information --split development --run info-dev --live
+uv run --locked python -m assessment.information --split finals --run info-finals --live
+```
+
+实验 24 复用末选题，限定可补位池并要求按职业选择偏好排序。每局分别提供局面、追加热度、再追加搭档频数。只发脱敏题面，三组提示相同，独立于工作台请求。无 `--run` 时检查候选一致性。复算完整本机批次时去掉 `--live`。成绩只在有可核对的隐藏英雄且三组都成功的题上配对。`both_gain` 为完整证据相对仅给局面的增量，`partner_gain` 为补充搭档数的增量，`vs_rule` 为相对使用同样数字的简单规则的差额。`fallback_gain` 额外在所有可评题上将失败视为全名单平手。
