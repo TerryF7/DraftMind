@@ -89,7 +89,8 @@ class Workbench:
         return await answer(task.case.context, connection)
 
 
-async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None, protocol=Workbench):
+async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None, protocol=Workbench,
+                  expected_model=None):
     """同一批次只补缺失请求，已记录的失败不能重抽。离线复算要求完整批次。"""
     if not 1 <= jobs <= 8 or (limit is not None and limit < 1):
         raise ValueError("并发数必须在 1–8 之间，请求数必须为正")
@@ -104,6 +105,8 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
         if cache["plan"] != fingerprint or not plan.keys() >= cache["responses"].keys():
             raise ValueError("批次局面或提示已改变，请换用新批次")
         model = cache["model"]
+        if expected_model is not None and model != expected_model:
+            raise ValueError("两阶段记录的模型不同")
         for k, data in cache["responses"].items():
             replies[k] = protocol.read(plan[k], data)
 
@@ -112,7 +115,7 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
         raise ValueError(f"批次缺少 {len(remaining)} 条回答，离线模式不发起调用")
     if remaining:
         connection = model_store.current().connection
-        if model is not None and connection.model != model:
+        if any(v is not None and connection.model != v for v in (model, expected_model)):
             raise ValueError("本机模型已改变，请换用新批次")
         model = connection.model
         semaphore = asyncio.Semaphore(jobs)
@@ -133,3 +136,26 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
         "status": dict(Counter(r.status for r in replies.values())),
     }
     return metadata, replies
+
+
+async def collect_chain(args, tasks, follow, labels, *, configure=None):
+    """前一手结果决定第二手输入。两阶段共享本次调用限额和同一模型。"""
+    first_label, next_label = labels
+    paths = [journal_path(f"{args.run}-{label}") for label in labels]
+    before = 0
+    if args.live and args.limit and paths[0].exists():
+        before = len(json.loads(paths[0].read_text(encoding="utf-8"))["responses"])
+    settings = dict(live=args.live, jobs=args.jobs, configure=configure)
+    info, first = await collect(tasks, paths[0], limit=args.limit, **settings)
+    calls = {first_label: info}
+    if len(tasks) != len(first):
+        return calls, None
+    remaining = list(follow(first))
+    if not remaining:
+        return calls, (first, {})
+    limit = args.limit - (len(first) - before) if args.limit else None
+    if limit == 0:
+        return calls, None
+    finished, second = await collect(remaining, paths[1], limit=limit, expected_model=info["model"], **settings)
+    calls[next_label] = finished
+    return calls, (first, second) if len(second) == len(remaining) else None

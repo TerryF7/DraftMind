@@ -13,7 +13,7 @@ from .continuations import after, pairs, preferred
 from .estimates import interval, mean
 from .probes import Task
 from .recommend import arguments
-from .responses import Reply, collect, journal_path, key
+from .responses import Reply, collect_chain, key
 from .scenarios import scenarios
 
 
@@ -93,7 +93,7 @@ def summarize(rows):
     return {k: interval((r["match"], r[k]) for r in rows) for k in fields}
 
 
-def _synthetic(task, compatible, want_fit):
+def synthetic_choice(task, compatible, want_fit):
     ranking = sorted(task.case.frequency, key=lambda h: ((h in compatible) != want_fit, int(h)))
     return Reply(status="ok", ids=ranking[:3], ms=0)
 
@@ -101,10 +101,10 @@ def _synthetic(task, compatible, want_fit):
 def controls(tasks, edges):
     results = {}
     for strategy in ("block_first", "miss_second", "complete"):
-        first = {key(t): _synthetic(t, {h for h, others in edges[t.case.game.id].items() if others},
-                                    strategy != "block_first") for t in tasks}
+        first = {key(t): synthetic_choice(t, {h for h, others in edges[t.case.game.id].items() if others},
+                                          strategy != "block_first") for t in tasks}
         following = next_tasks(tasks, edges, first)
-        second = {key(t): _synthetic(t, edges[gid][t.case.context.history[-1].hero_id], strategy == "complete")
+        second = {key(t): synthetic_choice(t, edges[gid][t.case.context.history[-1].hero_id], strategy == "complete")
                   for gid, t in following.items()}
         rows = grade(tasks, edges, first, second)
         results[strategy] = {k: mean([r[k] for r in rows]) for k in ("viable_18", "completed")}
@@ -112,29 +112,13 @@ def controls(tasks, edges):
 
 
 async def run(args, tasks, edges):
-    paths = [journal_path(f"{args.run}-{turn}") for turn in (18, 19)]
-    before = 0
-    if args.live and args.limit and paths[0].exists():
-        before = len(json.loads(paths[0].read_text(encoding="utf-8"))["responses"])
-    start, first = await collect(tasks, paths[0], live=args.live, jobs=args.jobs, limit=args.limit)
-    output = {"calls": {"18": start}}
-    if len(tasks) != len(first):
-        return output
-    rest = list(next_tasks(tasks, edges, first).values())
-    second = {}
-    if rest:
-        limit = args.limit - (len(first) - before) if args.limit else None
-        if limit == 0:
-            return output
-        finish, second = await collect(rest, paths[1], live=args.live, jobs=args.jobs, limit=limit)
-        if finish["model"] != start["model"]:
-            raise ValueError("双选两手使用的模型不同")
-        output["calls"]["19"] = finish
-        if len(second) != len(rest):
-            return output
-    rows = grade(tasks, edges, first, second)
+    calls, answers = await collect_chain(
+        args, tasks, lambda first: next_tasks(tasks, edges, first).values(), ("18", "19"))
+    if answers is None:
+        return {"calls": calls}
+    rows = grade(tasks, edges, *answers)
     return {
-        **output, "overall": summarize(rows),
+        "calls": calls, "overall": summarize(rows),
         **{f"by_{k}": {v: summarize([r for r in rows if r[k] == v])
                         for v in sorted({r[k] for r in rows})} for k in ("league", "group")},
         "games": rows,

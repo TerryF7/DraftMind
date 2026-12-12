@@ -111,3 +111,5 @@ uv run --locked python -m assessment.sensitivity --split finals --run pick-final
 只读离线核验。固定原始系列赛划分，在完整的三日参考期内，分别只保留最后两天、一天或每次剔除一场。日期均为比赛日。可用 `--run` 指向完整的末选批次，在不重问模型的前提下复查原题首选还有没有分路支持。未提供批次时，模型相关统计为无样本。实际分路标签只用于事后报告分路支持情况。
 
 `all_omissions` 统计在每一种单场删除下仍成立的交集。`eligible` 要求至少三个共同可行备选并有不适配的候选。`any_possible` 要求至少一个共同可行备选。`choice_supported` 的分母是原本能补位的首选，`choice_if_possible` 还要求删减后有可行备选。证据消失不会改写原题的交付成绩。
+
+`uv run --locked python -m assessment.transfer` 对开发集逐场取一道合格末禁题和一道双选题，按系列赛等权，使用相同的两种输出上限。可加 `--run limit-transfer --live` 实测，复算时移除 `--live`。批次后缀分别为 `-first` 和 `-follow`。双选的第二手输入由每种设置各自采纳的第一手决定。
