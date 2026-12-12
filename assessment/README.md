@@ -187,3 +187,13 @@ uv run --locked python -m assessment.frontier --split finals --ban ban-finals --
 同时检查第 16 手与第 17 手的双方池，按实验 26 判断替代动作能否在至少一项更好且另一项不差。第 16 手比较双方可完成的组合，第 17 手同时考虑对手损失和己方最少剩余选择。`nontrivial` 只统计在两个都能直接压缩对手的选择之间可区分优劣的局面。可分别指定实验 11 和 19 的默认上限批次，仅作离线复算。`measured` 是与原批次相交的题数，`delivered` 包括失败，`on_valid` 只比较有效题。选择空间按数量比较，无法代表每个组合的战术价值。
 
 用 `uv run --locked python -m assessment.reordering --split finals --ban ban-finals` 验证已有末禁名单的重排空间。第四选将 `--ban ban-finals` 换为 `--reserve reserve-finals`。仅离线使用一个完整批次，`original`、`reordered` 和 `stable` 分别对应原首选、直接重排和在逐场删减下都更优的重排。`checks` 表示直接替代的复查结果，保守重排允许从同一份名单改用其他替代。
+
+## 双边末禁的合成反转题
+
+```bash
+uv run --locked python -m assessment.priorities
+uv run --locked python -m assessment.priorities --split development --run dual-dev --live
+uv run --locked python -m assessment.priorities --split finals --run dual-finals --live
+```
+
+实验 29 在同一对英雄上分别改变红方、蓝方的可用替补，两组题各交换一次。无批次时验证固定选择、只看一方与同时看双方的规则。显式调用后，去掉 `--live` 可离线重算。`deny` 和 `protect` 分别统计对方受限、己方自保两次都对的比例，`complete` 要求同局四题全部正确。各题使用独立请求，按局汇总。
