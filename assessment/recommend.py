@@ -92,9 +92,10 @@ def controls(tasks):
     return output
 
 
-def arguments(description, *, allow_expanded=False):
+def arguments(description, *, allow_expanded=False, allow_replication=False):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--split", choices=("development", "finals"), default="development")
+    choices = ("development", "finals") + (("replication",) if allow_replication else ())
+    parser.add_argument("--split", choices=choices, default="development")
     parser.add_argument("--run", help="本地批次名。未指定时只计算合成对照")
     parser.add_argument("--live", action="store_true", help="使用本机已保存的模型连接，可能收费")
     parser.add_argument("--limit", type=int, help="本次至多新增多少条调用。未完成全批时只报进度")
@@ -129,7 +130,7 @@ def execute(tasks, excluded, args, control_fn, report_fn, *, configure=None, pro
 
 
 if __name__ == "__main__":
-    args = arguments(__doc__)
+    args = arguments(__doc__, allow_replication=True)
     with closing(connect()) as db:
         tasks, excluded = experiments(db, args.split)
     execute(tasks, excluded, args, controls, report)

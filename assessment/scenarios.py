@@ -99,8 +99,8 @@ def scenarios(db, split, turn=20):
             prefix = simulated(game.id, played)[:turn - 1]
             context = _context(db, game, prefix, used, catalog)
             opposite = ()
-            if turn == 17:
-                # 红方首选发生之前，蓝方仍可以选择的英雄。两队全局 BP 消耗不同。
+            if turn in (16, 17):
+                # 第 16 手禁用针对红方池，第 17 手由红方选人。补算此时蓝方自己的可选池。
                 blocked = occupied(prefix) | used[0]
                 opposite = tuple(h for hid, h in catalog.items() if hid not in blocked)
             yield Scenario(game, batch.league, context,

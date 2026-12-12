@@ -19,9 +19,33 @@ uv run --locked python -m assessment --split finals \
 
 每项分别展示全部可评题与成功返回的子集。有效题基线也只在相同局面计算。多次请求组成的任务需全部返回有效结果才进入有效子集。服务失败在全题列中记零，缺少某条记录时拒绝出分。不同任务的目标和单位各异，不加权成总分。
 
+## 偏好、选择空间和检索对照
+
+```bash
+uv run --locked python -m assessment.phase4 --split development
+uv run --locked python -m assessment.phase4 --split replication
+uv run --locked python -m assessment.phase4 --split finals
+```
+
+三个命令都只在本地计算，输出 Markdown。先核对日历与证据摘要，再按同一目标局复算终局遮盖、全部位置损失、分组、移除对阵双方、参考期长短与工作台检索覆盖。开发和年度总决赛另报双方的选择空间。区间按系列赛重采样，窗口敏感性另按整个参考窗口重采样。
+
+完成下文相应的本地批次后，可以任选参数追加实测成绩。每个参数只接受已完成且题面一致的批次名，缺失或不匹配会停止出分，不会自动连接模型。双日复查只接受独立排序批次。
+
+```bash
+uv run --locked python -m assessment.phase4 --split finals \
+  --pick pick-finals --ban ban-finals --reserve reserve-finals \
+  --information info-finals --priorities dual-finals \
+  --panel panel-finals --density counts-finals
+uv run --locked python -m assessment.phase4 --split replication --information info-replication
+```
+
+推荐按任务分别核查，[指标与结论](results.md)列出了适用边界。独立排序只测职业偏好，工作台建议同时承担结构和战术要求。工作台排序只作诊断。每种对比的增量都来自相同局面，原始名单和等长截断并列展示。
+
 ## Phase 0 数据与时间审计
 
 从仓库根目录运行 `uv run --locked python -m assessment.audit`。命令只读[发布库](../data/kpl-data.sqlite3)，输出 JSON，包含文件摘要、各赛事的局数和禁选覆盖、每个参考期与目标期的起止时间和分组分母。另有本地完整分析快照时，`--snapshot 路径` 可复核公告、官方赛程完赛时间和比赛服版本状态。
+
+[主日历](calendar.csv)和[复查日历](replication.csv)分别固定参考期、目标期的证据摘要。审计输出的 `evidence` 核对局面覆盖、双方出场和分路、禁选集合、已核验的顺序区间与先后关系，不读胜负，也不依赖接口数组顺序。仅修订其他比赛不会改变窗口摘要。离线汇总会对摘要不一致的窗口停止出分。此时先核查变化对应的比赛和字段，确认新口径后分别更新受影响窗口的摘要、批次与结果。单项命令仍可用于排查差异。
 
 ## 可用数据
 
@@ -146,3 +170,131 @@ uv run --locked python -m assessment.reserve --split finals --run reserve-finals
 模拟第 17 手。红方先选，蓝方在自己的候选池内连选两人，红方还有一次末选。只考虑蓝方最终可各占一路的组合。按蓝方能让红方剩余备选最少的回复计数。`held` 统计模型首选能保留几个末选，`regret` 是同局能保留的最大数减去这一数值。后缀 `_if_valid` 只纳入已成功返回的名单。两侧合法池按各队的往局消耗分别计算。工作台只看到当前手的红方池，评估器用双方候选池计算压力，不能把最坏情形当作蓝方的真实行为预测。
 
 开发集还可用 `uv run --locked python -m assessment.reserve --expanded --run reserve-long --live` 将本次输出上限设为 2,400 tokens 做交付诊断，需另起批次。复算时保留 `--expanded` 并移除 `--live`。该设置不适用于正式集。
+
+## 终局遮盖与职业选择偏好
+
+```bash
+uv run --locked python -m assessment.conditional --split development --shuffle 100
+uv run --locked python -m assessment.conditional --split finals --shuffle 100
+```
+
+对每局十名已选英雄轮流遮盖，按分路和全局 BP 约束建立可替代的候选池。按实验 21 计算真实英雄的负对数概率。先看 `overall.slots` 的可评位置数、`excluded` 的排除原因及 `gain.n` 的有效局数。再看 `gain` 相对热度的配对改善及 `shuffled` 的打乱对照。只依据参考期和此时给定的其余九人完成条件复盘，未假定下一手或最佳操作。
+
+用 `uv run --locked python -m assessment.robustness --split finals --shuffle 100` 在同一窗口核查局号热度、受全局 BP 限制的搭档置换、逐场移除参考证据三种影响。改为 `--split development` 查看春夏。报告中的 `over_shuffled` 按同局实际损失与该局多次打乱后的平均损失配对，`moved` 为实际移动的参考槽位比例。`permanent` 与 `drop_one` 只针对删除任一场参考后都可评的位置。
+
+## 名单排序一致率
+
+```bash
+uv run --locked python -m assessment.ranking --split development
+uv run --locked python -m assessment.ranking --split finals --run pick-finals
+```
+
+默认按热度和搭档条件概率的前三名计算实验 23 的两两排序一致率。传入实验 09 的完整批次名可离线复算工作台原题和倒序题。未列英雄之间记平手，`exposed` 为实际有先后之分的比较比例，`model` 和两列基线仅统计有效回答。`fallback_gain` 假定无效时退回搭档规则，在全部可评题上计算相对该规则的差额。工作台未启用这项回退。
+
+## 参考信息对排序的影响
+
+```bash
+uv run --locked python -m assessment.information
+uv run --locked python -m assessment.information --split development --run info-dev --live
+uv run --locked python -m assessment.information --split finals --run info-finals --live
+```
+
+实验 24 复用末选题，限定可补位池并要求按职业选择偏好排序。每局分别提供局面、追加热度、再追加搭档频数。只发脱敏题面，三组提示相同，独立于工作台请求。无 `--run` 时检查候选一致性。复算完整本机批次时去掉 `--live`。成绩只在有可核对的隐藏英雄且三组都成功的题上配对。`both_gain` 为完整证据相对仅给局面的增量，`partner_gain` 为补充搭档数的增量，`vs_rule` 为相对使用同样数字的简单规则的差额。`fallback_gain` 额外在所有可评题上将失败视为全名单平手。
+
+## 双方选择空间
+
+```bash
+uv run --locked python -m assessment.frontier --split development
+uv run --locked python -m assessment.frontier --split finals --ban ban-finals --reserve reserve-finals
+```
+
+同时检查第 16 手与第 17 手的双方池，按实验 26 判断替代动作能否在至少一项更好且另一项不差。第 16 手比较双方可完成的组合，第 17 手同时考虑对手损失和己方最少剩余选择。`nontrivial` 只统计在两个都能直接压缩对手的选择之间可区分优劣的局面。可分别指定实验 11 和 19 的默认上限批次，仅作离线复算。`measured` 是与原批次相交的题数，`delivered` 包括失败，`on_valid` 只比较有效题。选择空间按数量比较，无法代表每个组合的战术价值。
+
+用 `uv run --locked python -m assessment.reordering --split finals --ban ban-finals` 验证已有末禁名单的重排空间。第四选将 `--ban ban-finals` 换为 `--reserve reserve-finals`。仅离线使用一个完整批次，`original`、`reordered` 和 `stable` 分别对应原首选、直接重排和在逐场删减下都更优的重排。`checks` 表示直接替代的复查结果，保守重排允许从同一份名单改用其他替代。
+
+## 双边末禁的合成反转题
+
+```bash
+uv run --locked python -m assessment.priorities
+uv run --locked python -m assessment.priorities --split development --run dual-dev --live
+uv run --locked python -m assessment.priorities --split finals --run dual-finals --live
+```
+
+实验 29 在同一对英雄上分别改变红方、蓝方的可用替补，两组题各交换一次。无批次时验证固定选择、只看一方与同时看双方的规则。显式调用后，去掉 `--live` 可离线重算。`deny` 和 `protect` 分别统计对方受限、己方自保两次都对的比例，`complete` 要求同局四题全部正确。各题使用独立请求，按局汇总。
+
+## 不重叠的短窗口复查
+
+```bash
+uv run --locked python -m assessment.conditional --split replication --shuffle 100
+uv run --locked python -m assessment.robustness --split replication --shuffle 100
+uv run --locked python -m assessment.ranking --split replication
+```
+
+[复查日历](replication.csv)保留原协议下仅有三个比赛日、未进入任何原窗口的 2026 年春夏常规赛分段。前两日为参考、第三日为目标，首尾相距 2–4 天。8 段共 45 场 180 局参考、23 场 95 局目标，包括编号组 24 局、S 30 局、A 31 局、B 10 局。夏季第三轮的 S/A 按 [KPL 7 月 29 日赛前公告](https://www.sina.cn/news/detail/5325831198999889.html)核对。当局选手在参考期有同队记录的出场位为 660/950。没有逐场公开时间核验，仅用作补充回溯。默认开发和年度总决赛窗口不变。
+
+## 统计错配对照
+
+```bash
+uv run --locked python -m assessment.information --split replication
+uv run --locked python -m assessment.information --split replication --run info-replication --live
+```
+
+复查窗口在实验 24 三组基础上增加一组错配统计，只调换候选的整行计数。每题四个请求，`all_valid` 要求四个都有效。`vs_shuffle` 是真实统计与错配统计的配对差额。去掉 `--live` 可复算。合成数字只存在于本次题面，不回写发布库。
+
+## 工作台检索审计
+
+运行 `uv run --locked python -m assessment.retrieval --split finals`，可将 `finals` 换为 `development` 或 `replication`。仅离线调用本机检索，固定参考期、赛事和系列赛。程序从选用集合逐条复核搭档统计，适用手次见 `turns`。在 `overall` 中，`with_partner` 统计有搭档记录的全部局面，`any_usable` 是至少有一条能指向可补位候选的局面数，`usable / viable` 按题内去重的候选计算覆盖。`ordered_rows` 为另需核实手序的行数，不作为已核对证据。
+
+## 跨局禁用证据复查
+
+`uv run --locked python -m assessment.audit --include-replication` 同时核对开发、年度总决赛和双日复查。每个窗口的 `pool_issues` 分列参考与目标期内缺 Ban 的 `partial_bans` 和指向对方既往消耗的 `ban_against_spent`。选人冲突直接停止。仅禁用存疑时，保留独立核对过的 Pick 来追踪后续消耗。目标局有上述问题时，依赖完整禁选的评估拒绝评分。
+
+## 工作台检索与输出上限的配对对照
+
+```bash
+uv run --locked python -m assessment.panel --split development
+uv run --locked python -m assessment.panel --split development --run panel-dev --live
+uv run --locked python -m assessment.panel --split finals --run panel-finals --live
+```
+
+实验 34 比较关闭或开启短期检索及 1,200、2,400 tokens 两档输出上限。每题四次请求，顺序交错。使用工作台的局面构建、提示与输出校验，发送前只重建模拟禁选、英雄与分路、已核对的匿名搭档计数，另加一句脱敏说明。比赛、日期、队伍与局号不发送，结果只代表这个脱敏条件。仅接受全部返回行为无序搭档的开发和年度总决赛末选批次。不加 `--run` 只做本地检查。完整批次去掉 `--live` 可离线复算。
+
+`overall` 统计全体，`supported` 只统计检索结果至少提到一个可补位候选的子集。`arms` 各组单独计分，`paired` 在同局做差。`valid` 是有效交付，`completion` 是首选能补位的全题比例，`rank` 限定可核对被遮选择的有效回答，`fallback` 在可核对的题上对失败按全员并列记 50%。`ms` 统计从调用分析入口起到成功或失败的毫秒数。
+
+## 名单选择与内部排序
+
+```bash
+uv run --locked python -m assessment.shortlist --split finals --pick pick-finals
+uv run --locked python -m assessment.shortlist --split finals --information info-finals
+uv run --locked python -m assessment.shortlist --split finals --panel panel-finals
+```
+
+实验 35 只复算本机批次，每次选一个来源。可换用开发集或对应的双日复查排序批次。只比较有可核对答案且服务成功的题，配对要求双方均成功。`selection` 是保留同一名单、随机排序后的期望一致率减去 50%，`ordering` 为模型原序超过这个期望的部分。`ceiling` 使用评估标签估计固定名单的最好重排，仅用于诊断。`reranked` 仅用参考统计重排，`full_rule` 从全部可补位候选里按相同长度重新选取。
+
+## 全位置偏好评分
+
+运行 `uv run --locked python -m assessment.open_pool --split finals`，可改用 `development` 或 `replication`。实验 36 在每局一次只遮一名英雄，遍历双方十个位置。参考期未出场的英雄合并为一个类别，无法比较该类别内部的排序。`calibration` 给出每个窗口的参考期逐场留出统计和排除的禁用异常。`lane_gain` 为增加分路后的对数损失改善，`pair_gain` 为在分路基础上加搭档的改善，后缀 `_brier` 表示用多类别平方误差计算，后缀 `_other` 表示分配给未见类别的平均概率。
+
+实验 37 已替代单次平滑的未见概率。`other` 是参考期内逐场留出得到的全池未见概率，`other_given_outside` 和 `other_given_absent` 分别是有池但选择在池外、没有可补位池时的未见概率。`_novelty_brier` 只对是否未见的二元事件计分。当前入口输出校准后的分布，实验 36 的原有结果见[验证结果](results.md)。
+
+## 战队依赖检查
+
+`uv run --locked python -m assessment.cold_start --split finals` 复算实验 38。可改为 `development` 或 `replication`。移除当前双方所有参考系列赛，以场数和局数相同的其他删除组作对照。`cold` 是所有目标局移除双方后搭档相对分路热度的改善。`cold_matched`、`other` 与 `team_gap` 只用存在等量对照的局面。`by_seen` 按当局十人中在原参考期有同队记录的人数分层。后缀 `_windows` 表示改用整个窗口重采样，只有一个窗口时不输出区间。
+
+## 同任务比较候选统计覆盖
+
+```bash
+uv run --locked python -m assessment.density --split development
+uv run --locked python -m assessment.density --split development --run counts-dev --live
+uv run --locked python -m assessment.density --split finals --run counts-finals --live
+```
+
+实验 39 固定脱敏局面、检索、工作台任务、2,400 tokens 上限和候选列表，三组依次为原检索行、补齐每名候选的出场数、再补齐与四名队友的同队次数。统计限于检索实际接收的参考比赛。每局三个独立请求，顺序交错。无批次时只验证输入。完整批次去掉 `--live` 可离线复算。`paired` 统计同题增量，`shortlist` 对照按同一批参考统计重新挑选的等长名单。
+
+## 参考比赛日敏感性
+
+`uv run --locked python -m assessment.horizon --split finals` 在相同目标局上逐日缩短参考期。也支持 `development` 和 `replication`。`inside` 统计实际选择在池内的位置，`eligible` 另要求有替代者。`gain` 在所有位置衡量加搭档相对分路热度的改善，`full_gain_difference` 是完整窗口和该窗口的改善之差。`allies` 与 `popularity` 固定该窗口候选，仅比较更换计数后在同一批可比位置上的对数损失差。
+
+## 等长名单复查
+
+实验 41 可用 `uv run --locked python -m assessment.lengths --split finals --panel panel-finals` 或 `uv run --locked python -m assessment.lengths --split finals --density counts-finals` 离线复算。开发集换成对应划分及批次。每个对照只用两组都成功且能评分的题。`native_gain` 为完整回答的排序差，`equal_gain` 为同题截至较短长度后的差，`over_rule` 比较后者中的第二组与重新挑选的等长规则名单。

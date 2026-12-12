@@ -45,6 +45,10 @@ async def answer(context, connection):
     if context.bp_reference is not None:
         raise ValueError("模拟题不允许调用额外历史数据")
     request = analysis.AnalysisRequest(context=context, recommendations=True, winEstimate=False)
+    return await _recommendations(request, connection)
+
+
+async def _recommendations(request, connection):
     start = time.perf_counter()
     try:
         output = await analysis.analyze(request, connection)
@@ -137,6 +141,11 @@ async def collect(tasks, path, *, live=False, limit=None, jobs=4, configure=None
         "status": dict(Counter(r.status for r in replies.values())),
     }
     return metadata, replies
+
+
+def recorded(tasks, run, protocol=Workbench):
+    """只读完整批次，不加载服务配置。"""
+    return asyncio.run(collect(tasks, journal_path(run), protocol=protocol))[1]
 
 
 async def collect_chain(args, tasks, follow, labels, *, configure=None):

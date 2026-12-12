@@ -1,13 +1,17 @@
 """修订库与隔离副本上的集合、范围和时间反例。"""
 
 import sqlite3
+from collections import Counter
 from contextlib import closing
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
 from assessment import cohorts as data
-from assessment.audit import audit, integrity
+from assessment.audit import audit, evidence_status, integrity, verify_evidence
+from assessment.contrasts import reviewed, states
+from data.kpl_dataset.release.bp_history import blocked_by_pick
 
 
 def test_corrected_release_keeps_coverage_separate_from_verified_order():
@@ -67,3 +71,43 @@ def test_ordinary_game_needs_all_ten_matching_picks():
         """)
         with pytest.raises(ValueError, match="unmatched_picks"):
             integrity(copy)
+
+
+def test_all_windows_recheck_bans_and_keep_verified_picks_in_later_games():
+    rows = audit(include_replication=True)["windows"]
+    assert len(rows) == 16 and not any(b["pool_issues"]["target"] for b in rows)
+    issues = Counter(i for b in rows for i in b["pool_issues"]["reference"].values())
+    assert issues == {"partial_bans": 3, "ban_against_spent": 1}
+    with closing(data.connect()) as db:
+        b = next(b for b in data.cohorts(db, "replication") if b.key.endswith("2026-07-26"))
+        games = list(reviewed(db, b.reference))
+        i = next(i for i, entry in enumerate(games) if entry[-1] == "ban_against_spent")
+        first, played, _, _ = games[i]
+        later, _, used, issue = games[i + 1]
+        assert issue is None and later.match == first.match and later.number == first.number + 1
+        for team, picks in zip((first.blue, first.red), played.picks, strict=True):
+            j = (later.blue, later.red).index(team)
+            assert all(blocked_by_pick(h) <= used[j] for h in picks)
+        with pytest.raises(ValueError, match="ban_against_spent"):
+            list(states(db, replace(b, target=b.reference)))
+
+
+def test_pinned_evidence_detects_revisions_without_looking_at_match_outcomes():
+    with closing(data.connect()) as source, closing(sqlite3.connect(":memory:")) as db:
+        source.backup(db)
+        batch, = data.cohorts(db, "finals")
+        outside = data.cohorts(db, "development")[0].target[0]
+        db.execute("UPDATE lineups SET player_name='合成名单变化' WHERE game_id=?", (outside.id,))
+        db.execute("UPDATE games SET win_camp=3-win_camp WHERE game_id=?", (batch.target[0].id,))
+        verify_evidence(db, [batch])
+        db.execute("UPDATE lineups SET player_name='合成名单变化' WHERE game_id=? AND camp=1",
+                   (batch.target[0].id,))
+        updated, = data.cohorts(db, "finals")
+        assert updated.fingerprint == batch.fingerprint
+        status = evidence_status(db, updated)
+        assert not status["target"]["matches"] and status["reference"]["matches"]
+        with pytest.raises(ValueError, match="target"):
+            verify_evidence(db, [updated])
+        db.execute("UPDATE bp_actions SET hero_name='合成记录变化' WHERE game_id=?", (batch.reference[0].id,))
+        with pytest.raises(ValueError, match="reference"):
+            verify_evidence(db, [updated])

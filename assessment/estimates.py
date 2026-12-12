@@ -28,3 +28,7 @@ def interval(observations, draws=2000):
         cuts = quantiles(values, n=1000, method="inclusive")
         result["ci95"] = [cuts[24], cuts[974]]
     return result
+
+
+def pct(value):
+    return "—" if value is None else f"{value:.2%}"
