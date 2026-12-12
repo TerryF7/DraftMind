@@ -298,3 +298,17 @@ uv run --locked python -m assessment.density --split finals --run counts-finals 
 ## 等长名单复查
 
 实验 41 可用 `uv run --locked python -m assessment.lengths --split finals --panel panel-finals` 或 `uv run --locked python -m assessment.lengths --split finals --density counts-finals` 离线复算。开发集换成对应划分及批次。每个对照只用两组都成功且能评分的题。`native_gain` 为完整回答的排序差，`equal_gain` 为同题截至较短长度后的差，`over_rule` 比较后者中的第二组与重新挑选的等长规则名单。
+
+## Phase 5　限额检索与主动查询
+
+```bash
+uv run --locked python -m assessment.agent --split development
+uv run --locked python -m assessment.agent --split development --run query-dev --live
+uv run --locked python -m assessment.agent --split development --run query-dev
+```
+
+可将划分改为 `replication` 或 `finals`，使用各自的批次名。无批次时只计算本地规则。指定批次而省略 `--live` 时严格离线。调用上限 `--limit` 由查询与排序共用，续跑只补没有尝试过的请求，两步使用同一模型。有效查询每题共七次调用，查询失败时不再请求该题的 Agent 排序。失败、超时和中断保留在交付率分母。批次保存在本机的 `data/assessment/responses-<批次>-query.json` 和 `responses-<批次>-rank.json`。
+
+实验 42 在独立职业偏好任务上使用同一批可补位英雄，按冻结检索实际纳入的局计算统计。六组的排序提示、名单长度、候选顺序及输出上限一致。无统计组只见局面，其余组都能看见全部候选的出场数。对比不再补充、按固定散列抽三名、按出场数取前三名、模型调用一次只读工具指定三名和全部候选五种搭档证据范围。热度并列沿用题面散列顺序。最终仍从整个可补位池中选三名，未查者的次数保持未知。用 LangChain 的绑定工具与结构化输出实现，查询阶段只接受三个不同的池内 ID。第二次请求独立重建，只展示查到的计数，不继承工具调用顺序或模型推理。发送的数据不含队伍、人员、日期、局号、赛事 ID、后续动作或赛果。此处的 Agent 是评估用主动查询流程，与聊天入口的工具路由分开。
+
+主要对照为 `paired.agent_fixed`，Agent 减按热度检索。另报相对随机查询、完整统计、同池搭档规则等的差额。先在同一题内相减，再按系列赛抽样。仅可核对被遮英雄的局面进入排序，`score` 只比较有效名单，`fallback` 将未交付记作全名单平手。查询失败即为该 Agent 未交付，其他组继续。耗时为请求耗时之和，不含两批之间的等待，P95 取升序第 ⌈0.95n⌉ 个。Token 只统计服务返回完整用量的调用链，缺失不记零。不同任务不混合计分，也不根据 Token 推算账单。
