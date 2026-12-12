@@ -8,6 +8,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 from .cohorts import DATABASE, LEAGUES, cohorts, connect
+from .contrasts import reviewed
 from .records import roster_coverage, verify_public
 
 
@@ -76,17 +77,27 @@ def coverage(db, games):
     }
 
 
-def audit(path=DATABASE, snapshot=None):
+def pool_issues(db, games):
+    """每一场按战队消耗英雄。存疑局仍有完整 Pick 时可继续检查下局。"""
+    return {game.id: issue for game, _, _, issue in reviewed(db, games) if issue}
+
+
+def audit(path=DATABASE, snapshot=None, *, include_replication=False):
     with ExitStack() as stack:
         db = stack.enter_context(closing(connect(path)))
         evidence = stack.enter_context(closing(connect(snapshot))) if snapshot else None
         full = integrity(db)
         rows = []
-        for batch in cohorts(db, snapshot=evidence):
+        batches = cohorts(db, snapshot=evidence)
+        if include_replication:
+            batches += cohorts(db, "replication", snapshot=evidence)
+        for batch in batches:
             verify_public(db, batch)
             rows.append({
                 "key": batch.key, "split": batch.split, "stage": batch.stage,
                 "reference": coverage(db, batch.reference), "target": coverage(db, batch.target),
+                "pool_issues": {"reference": pool_issues(db, batch.reference),
+                                "target": pool_issues(db, batch.target)},
                 "same_team_players_seen": dict(Counter(roster_coverage(db, batch))),
             })
         events = {}
@@ -115,8 +126,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=DATABASE)
     parser.add_argument("--snapshot", type=Path, help="额外核对腾讯公告、赛程和比赛服版本状态")
+    parser.add_argument("--include-replication", action="store_true", help="同时核对不重叠的双日复查窗口")
     args = parser.parse_args()
-    print(json.dumps(audit(args.database, args.snapshot), ensure_ascii=False, indent=2))
+    report = audit(args.database, args.snapshot, include_replication=args.include_replication)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,17 @@
 """修订库与隔离副本上的集合、范围和时间反例。"""
 
 import sqlite3
+from collections import Counter
 from contextlib import closing
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
 from assessment import cohorts as data
 from assessment.audit import audit, integrity
+from assessment.contrasts import reviewed, states
+from data.kpl_dataset.release.bp_history import blocked_by_pick
 
 
 def test_corrected_release_keeps_coverage_separate_from_verified_order():
@@ -67,3 +71,22 @@ def test_ordinary_game_needs_all_ten_matching_picks():
         """)
         with pytest.raises(ValueError, match="unmatched_picks"):
             integrity(copy)
+
+
+def test_all_windows_recheck_bans_and_keep_verified_picks_in_later_games():
+    rows = audit(include_replication=True)["windows"]
+    assert len(rows) == 16 and not any(b["pool_issues"]["target"] for b in rows)
+    issues = Counter(i for b in rows for i in b["pool_issues"]["reference"].values())
+    assert issues == {"partial_bans": 3, "ban_against_spent": 1}
+    with closing(data.connect()) as db:
+        b = next(b for b in data.cohorts(db, "replication") if b.key.endswith("2026-07-26"))
+        games = list(reviewed(db, b.reference))
+        i = next(i for i, entry in enumerate(games) if entry[-1] == "ban_against_spent")
+        first, played, _, _ = games[i]
+        later, _, used, issue = games[i + 1]
+        assert issue is None and later.match == first.match and later.number == first.number + 1
+        for team, picks in zip((first.blue, first.red), played.picks, strict=True):
+            j = (later.blue, later.red).index(team)
+            assert all(blocked_by_pick(h) <= used[j] for h in picks)
+        with pytest.raises(ValueError, match="ban_against_spent"):
+            list(states(db, replace(b, target=b.reference)))

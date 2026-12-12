@@ -38,21 +38,33 @@ def lane_reference(db, batch, *, include=None):
     return dict(counts), skipped
 
 
-def states(db, batch):
+def reviewed(db, games):
     """先形成当前局的全局 BP 排除集合，再消费本局 Pick。按队伍追踪换边。"""
     previous = defaultdict(set)
-    for game in batch.target:
+    for game in games:
         played = draft(db, game.id)
         if len({blocked_by_pick(h) for side in played.picks for h in side}) != 10:
             raise ValueError(f"{game.id} 的选用形态互斥")
         used = tuple(frozenset(previous[game.match, t]) for t in (game.blue, game.red))
-        for i in (0, 1):
-            if used[i].intersection(played.picks[i]) or used[1-i].intersection(played.bans[i]):
-                raise ValueError(f"{game.id} 的全局 BP 约束冲突")
-        yield game, played, used
+        if any(used[i].intersection(played.picks[i]) for i in (0, 1)):
+            raise ValueError(f"{game.id} 的全局 BP 选用约束冲突")
+        issue = None
+        if any(used[1-i].intersection(played.bans[i]) for i in (0, 1)):
+            issue = "ban_against_spent"
+        elif any(len(b) != 5 for b in played.bans):
+            issue = "partial_bans"
+        yield game, played, used, issue
         for team, ids in zip((game.blue, game.red), played.picks, strict=True):
             for hero in ids:
                 previous[game.match, team].update(blocked_by_pick(hero))
+
+
+def states(db, batch):
+    """目标局要求完整禁选。只在参考期交叉检查时允许单独排除 Ban 存疑的局。"""
+    for game, played, used, issue in reviewed(db, batch.target):
+        if issue:
+            raise ValueError(f"{game.id} 的全局 BP 禁用证据不可用 {issue}")
+        yield game, played, used
 
 
 def alternatives(picks, used):

@@ -220,3 +220,7 @@ uv run --locked python -m assessment.information --split replication --run info-
 ## 工作台检索审计
 
 运行 `uv run --locked python -m assessment.retrieval --split finals`，可将 `finals` 换为 `development` 或 `replication`。仅离线调用本机检索，固定参考期、赛事和系列赛。程序从选用集合逐条复核搭档统计，适用手次见 `turns`。在 `overall` 中，`with_partner` 统计有搭档记录的全部局面，`any_usable` 是至少有一条能指向可补位候选的局面数，`usable / viable` 按题内去重的候选计算覆盖。`ordered_rows` 为另需核实手序的行数，不作为已核对证据。
+
+## 跨局禁用证据复查
+
+`uv run --locked python -m assessment.audit --include-replication` 同时核对开发、年度总决赛和双日复查。每个窗口的 `pool_issues` 分列参考与目标期内缺 Ban 的 `partial_bans` 和指向对方既往消耗的 `ban_against_spent`。选人冲突直接停止。仅禁用存疑时，保留独立核对过的 Pick 来追踪后续消耗。目标局有上述问题时，依赖完整禁选的评估拒绝评分。
