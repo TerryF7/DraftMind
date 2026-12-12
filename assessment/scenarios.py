@@ -20,6 +20,7 @@ class Scenario:
     league: str
     context: Context
     frequency: dict[str, int]
+    opposing_pool: tuple[Hero, ...] = ()
 
 
 def simulated(gid: str, draft: Draft):
@@ -85,8 +86,8 @@ def _context(db, game, prefix, used, catalog):
 
 
 def scenarios(db, split, turn=20):
-    if turn not in (16, 18, 20):
-        raise ValueError("仅支持模拟末禁、蓝方双选开始与红方末选")
+    if turn not in (16, 17, 18, 20):
+        raise ValueError("只支持末禁及最后三个选择窗口")
     for batch in cohorts(db, split):
         counts, _ = lane_reference(db, batch)
         names = _names(db, [g.id for g in batch.reference])
@@ -97,8 +98,13 @@ def scenarios(db, split, turn=20):
         for game, played, used in states(db, batch):
             prefix = simulated(game.id, played)[:turn - 1]
             context = _context(db, game, prefix, used, catalog)
+            opposite = ()
+            if turn == 17:
+                # 红方首选发生之前，蓝方仍可以选择的英雄。两队全局 BP 消耗不同。
+                blocked = occupied(prefix) | used[0]
+                opposite = tuple(h for hid, h in catalog.items() if hid not in blocked)
             yield Scenario(game, batch.league, context,
-                           {h.id: counts[h.id].total() for h in context.legal_heroes})
+                           {h.id: counts[h.id].total() for h in context.legal_heroes}, opposite)
 
 
 def valid_list(ids, pool):
