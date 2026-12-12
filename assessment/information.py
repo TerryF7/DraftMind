@@ -2,6 +2,7 @@
 
 import hashlib
 from collections import Counter, defaultdict
+from random import Random
 from contextlib import closing
 
 from .cohorts import cohorts, connect
@@ -36,11 +37,19 @@ def payload(case, counts, arm):
     for h in sorted(ctx.legal_heroes, key=lambda x: priority(x.id)):
         if h.id in viable:
             row = {"id": h.id, "name": h.name, "lanes": h.lanes}
-            if arm in ("frequency", "partners"):
+            if arm in ("frequency", "partners", "shuffled"):
                 row["appearances"] = counts.seen[h.id]
-            if arm == "partners":
+            if arm in ("partners", "shuffled"):
                 row["together"] = [counts.together[a.hero_id, h.id] for a in allies]
             candidates.append(row)
+    if arm == "shuffled":
+        # 整行搬动两类计数，标签、分路、顺序和数值分布全部不动。每一行都来自其他英雄。
+        order = list(range(len(candidates)))
+        Random(priority("shuffle")).shuffle(order)
+        source = candidates.copy()
+        for dest, src in zip(order, order[1:] + order[:1], strict=True):
+            candidates[dest] = {**source[dest], "appearances": source[src]["appearances"],
+                                "together": source[src]["together"]}
     return {
         "round": ctx.game,
         "allies": [{"name": a.hero, "lanes": a.lanes} for a in allies],
@@ -51,25 +60,26 @@ def payload(case, counts, arm):
 
 
 def plans(db, split):
-    """只从原局生成请求。先冻结三臂输入，评分时才连接实际被遮位置。"""
+    """只从原局生成请求。先冻结各组输入，评分时才连接实际被遮位置。"""
     tasks, excluded = experiments(db, split)
     references = {}
     for b in cohorts(db, split):
         counts = statistics(reference(db, b))
         references.update({g.id: counts for g in b.target})
+    arms = (*ARMS, "shuffled") if split == "replication" else ARMS
     cases, trials = {}, []
     for task in tasks:
         if task.label != "original":
             continue
         c = task.case
         cases[c.game.id] = c
-        for arm in sorted(ARMS, key=lambda a: hashlib.sha256(f"{a}/{c.game.id}".encode()).digest()):
+        for arm in sorted(arms, key=lambda a: hashlib.sha256(f"{a}/{c.game.id}".encode()).digest()):
             trials.append(Trial(c.game, c.league, arm, PROMPT, payload(c, references[c.game.id], arm)))
     return trials, cases, excluded
 
 
 def controls(tasks):
-    """检查三臂候选包含相同的 ID 和顺序。"""
+    """检查各组候选包含相同的 ID 和顺序。"""
     variants = defaultdict(set)
     for t in tasks:
         ids = tuple(c["id"] for c in t.payload["candidates"])
@@ -80,6 +90,8 @@ def controls(tasks):
 def summary(rows):
     fields = (*ARMS, "popularity", "allies", "frequency_gain", "partner_gain",
               "both_gain", "vs_rule", "fallback_gain", "all_valid")
+    if rows and any("vs_shuffle" in r for r in rows):
+        fields += ("shuffled", "vs_shuffle")
     return {f: interval((r["match"], r.get(f)) for r in rows) for f in fields}
 
 
@@ -90,19 +102,22 @@ def grade(index, cases, tasks, replies):
         answer = replies[OrderProtocol.digest(task)]
         by_game[task.game.id][task.label] = answer
         valid[task.label] += int(answer.status == "ok")
+    arms_expected = (*ARMS, "shuffled") if any(t.label == "shuffled" for t in tasks) else ARMS
     rows = []
     for gid, case in cases.items():
         q, counts = original(index, case)
         if q.reason:
             continue
         arms = by_game[gid]
-        if set(arms) != set(ARMS):
+        if set(arms) != set(arms_expected):
             raise ValueError("对照组不完整")
         scores = {k: concordance(q.board.choices, q.hidden, reply.ids)
                   for k, reply in arms.items() if reply.status == "ok"}
         row = {"game": gid, "match": case.game.match, "league": case.league, "group": case.game.group,
-               "all_valid": int(len(scores) == len(ARMS)),
+               "all_valid": int(len(scores) == len(arms_expected)),
                "fallback_gain": scores.get("partners", 0.5) - scores.get("blind", 0.5)}
+        if "shuffled" in arms:
+            row["vs_shuffle"] = scores["partners"] - scores["shuffled"] if row["all_valid"] else None
         if row["all_valid"]:
             rules = comparators(q, counts, 3)
             row.update(**scores, **rules,
@@ -118,7 +133,7 @@ def grade(index, cases, tasks, replies):
 
 
 if __name__ == "__main__":
-    args = arguments(__doc__)
+    args = arguments(__doc__, allow_replication=True)
     with closing(connect()) as db:
         trials, cases, excluded = plans(db, args.split)
         execute(trials, excluded, args, controls,

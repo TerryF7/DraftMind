@@ -207,3 +207,12 @@ uv run --locked python -m assessment.ranking --split replication
 ```
 
 [复查日历](replication.csv)保留原协议下仅有三个比赛日、未进入任何原窗口的 2026 年春夏常规赛分段。前两日为参考、第三日为目标，首尾相距 2–4 天。8 段共 45 场 180 局参考、23 场 95 局目标，包括编号组 24 局、S 30 局、A 31 局、B 10 局。夏季第三轮的 S/A 按 [KPL 7 月 29 日赛前公告](https://www.sina.cn/news/detail/5325831198999889.html)核对。当局选手在参考期有同队记录的出场位为 660/950。没有逐场公开时间核验，仅用作补充回溯。默认开发和年度总决赛窗口不变。
+
+## 统计错配对照
+
+```bash
+uv run --locked python -m assessment.information --split replication
+uv run --locked python -m assessment.information --split replication --run info-replication --live
+```
+
+复查窗口在实验 24 三组基础上增加一组错配统计，只调换候选的整行计数。每题四个请求，`all_valid` 要求四个都有效。`vs_shuffle` 是真实统计与错配统计的配对差额。去掉 `--live` 可复算。合成数字只存在于本次题面，不回写发布库。

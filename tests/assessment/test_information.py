@@ -1,6 +1,7 @@
 """排序题三组共享候选，无答案、身份和系列赛标识。合成名单只校验计分。"""
 
 import json
+from collections import Counter, defaultdict
 from contextlib import closing
 
 import pytest
@@ -59,3 +60,25 @@ def test_scoring_never_pairs_different_sets_or_imputes_failures_as_good():
     assert second["overall"]["blind"]["n"] == second["scorable"] - 1
     assert second["overall"]["fallback_gain"]["n"] == second["scorable"]
     assert second["overall"]["fallback_gain"]["mean"] < report["overall"]["fallback_gain"]["mean"]
+
+
+def test_replication_shuffles_profiles_without_changing_hero_order_or_adding_statistics():
+    with closing(connect()) as db:
+        tasks, cases, _ = plans(db, "replication")
+        index = indices(db, "replication")
+    by_game = defaultdict(dict)
+    replies = {}
+    for t in tasks:
+        by_game[t.game.id][t.label] = t.payload
+        replies[OrderProtocol.digest(t)] = Reply(status="ok", ms=1,
+                                                 ids=[h["id"] for h in t.payload["candidates"][:3]])
+    assert len(by_game) == 73 and len(tasks) == 292
+    for arms in by_game.values():
+        a, b = (arms[k]["candidates"] for k in ("partners", "shuffled"))
+        assert [(r["id"], r["lanes"], r["name"]) for r in a] == [(r["id"], r["lanes"], r["name"]) for r in b]
+        profiles = [Counter((r["appearances"], tuple(r["together"])) for r in group) for group in (a, b)]
+        assert profiles[0] == profiles[1] and a != b
+    report = grade(index, cases, tasks, replies)
+    assert report["overall"]["vs_shuffle"]["n"] == 65
+    assert report["overall"]["vs_shuffle"]["mean"] == 0
+    assert report["overall"]["both_gain"]["mean"] == 0
