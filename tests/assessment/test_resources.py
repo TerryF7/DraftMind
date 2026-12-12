@@ -75,3 +75,48 @@ def test_reserves_follow_the_actual_team_after_side_swaps():
                 used.update(blocked_by_pick(h) for h in ids)
         assert switched and report["overall"]["sides"] == 70
         assert report["overall"]["enough"]["mean"] == 1
+
+def test_weighted_capacity_matches_explicit_resource_deletion_and_matching():
+    from itertools import combinations
+
+    from assessment.arena import bits
+    from assessment.bottleneck import after_own_picks, floors
+
+    rng = Random(8712)
+    for n, games in ((9, 1), (14, 2)):
+        for _ in range(4):
+            ids = ["581", "582", *(str(i) for i in range(1, n-1))]
+            roles = {h: dict.fromkeys(rng.sample(LANES, rng.randint(1, 3)), 1) for h in ids}
+            a = Arena(roles, {h: rng.randint(1, 5) for h in ids})
+            assert not after_own_picks(a, a.all, ("581",)) & (1 << a.index["582"])
+            for pressure in (0, 1, 2):
+                expected = {}
+                for i in bits(a.all):
+                    left = a.all & ~a.block[i]
+                    losses = list(combinations(resources(a, left), pressure))
+                    for threshold in range(5, 0, -1):
+                        eligible = sum(1 << j for j in bits(left) if a.weights[j] >= threshold)
+                        if all(feasible(resources(a, eligible & ~sum(drop)), games) for drop in losses):
+                            break
+                    else:
+                        threshold = 0
+                    expected[i] = threshold
+                assert floors(a, a.all, games, a.all, pressure=pressure) == expected
+
+
+def test_all_position_counts_and_tradeoffs_are_coherent():
+    from assessment.bottleneck import STRESS, evaluate as sensitivity, floors
+
+    with closing(connect()) as db:
+        study = sensitivity(db, "finals")
+        a = Arena.from_batch(db, cohorts(db, "finals")[0])
+    assert study["overall"][0]["slots"] + sum(study["excluded_slots"].values()) == 350
+    for p in STRESS:
+        r = study["overall"][p]
+        assert 0 <= r["free"] <= r["improvable"] <= r["different"] <= r["slots"]
+    for rows in zip(*(iter(study["slots"]),) * 3, strict=True):
+        assert tuple(r["pressure"] for r in rows) == STRESS
+        assert rows[0]["protected"] >= rows[1]["protected"] >= rows[2]["protected"]
+        assert all(r["gain"] >= r["tie_gain"] >= 0 and r["cost"] >= 0 for r in rows)
+    with pytest.raises(ValueError):
+        floors(a, 1, 0, 3)
