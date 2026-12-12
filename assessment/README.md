@@ -2,6 +2,29 @@
 
 ## 快速运行
 
+在仓库根目录生成 Phase 0–7 汇总。三份报告复用同一套方法，分别计算开发回溯、双日参考复查和年度总决赛。
+
+```bash
+uv run --locked python -m assessment.final_report --split development --jobs 4
+uv run --locked python -m assessment.final_report --split replication --jobs 4
+uv run --locked python -m assessment.final_report --split finals --jobs 4
+```
+
+命令输出 Markdown。它从发布库重新计算可用指标，不需要预先保存单项统计，也不会连接模型。完整 20 手推演默认对五个种子分别换边，`--jobs` 控制这部分的本地进程数，默认 1，最多 8。用 `--repeats 1` 可以快速检查流程，只能与相同种子设置的结果对比。
+
+若已有完整的本机回答，按需要提供批次名。下例的名字仅作示意。未传的批次不读取，缺失回答或提示与记录不符时停止出分。模型响应失败会保留在交付分母。相同局面可以同时用于不同任务，各组按自己的可评条件报告。
+
+```bash
+uv run --locked python -m assessment.final_report --split finals --jobs 4 \
+  --pick pick-finals --double double-finals --ban ban-finals --reserve reserve-finals \
+  --evidence evidence-finals --information info-finals --priorities dual-finals \
+  --panel panel-finals --density counts-finals --agent agent-finals --series-model series-finals
+```
+
+双日复查只接受 `--information`、`--agent` 和 `--series-model`。基础推荐任务同时提供规则基线。汇总保留可复算的方法，已淘汰的尝试和适用限制见[验证结果](results.md)。区间不做多重比较校正。年度总决赛的多次复核共用同一批比赛，不能作为新版本独立验证。
+
+### 单独查看基础评估
+
 ```bash
 uv run --locked python -m assessment
 uv run --locked python -m assessment --split finals
