@@ -1,9 +1,9 @@
-"""实验 54。只给定开局条件，预测整组五个禁用英雄，不需要当局手序。"""
+"""实验 55。基于开局消耗预测整组禁用英雄，只从参考期学习单方可选的影响。"""
 
 import argparse
 import json
 import math
-from collections import Counter, defaultdict
+from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass
 
@@ -13,7 +13,7 @@ from .contrasts import reviewed, states
 from .estimates import interval
 from .records import verify_public
 
-ARMS = ("uniform", "frequency", "own", "opposite")
+ARMS = ("uniform", "frequency", "depletion")
 
 
 @dataclass(frozen=True)
@@ -59,39 +59,86 @@ def loss(forecast, observed):
     return brier, log_loss
 
 
-def reference(db, batch):
-    verify_public(db, batch)
-    rows = [(used, played) for _, played, used, issue in reviewed(db, batch.reference) if not issue]
-    heroes = sorted({h for _, p in rows for side in p.bans+p.picks for h in side}, key=int)
+def reference(rows):
+    heroes = sorted({h for _, p, _ in rows for side in p.bans+p.picks for h in side}, key=int)
     result = []
     for camp in (0, 1):
-        selected = Counter(h for _, p in rows for h in p.bans[camp])
-        possible = Counter(h for u, _ in rows for h in heroes if h not in u[1-camp])
+        selected = Counter(h for _, p, _ in rows for h in p.bans[camp])
+        possible = Counter(h for _, _, u in rows for h in heroes if h not in u[1-camp])
         result.append({h: (1 + selected[h]) / (1 + possible[h] - selected[h]) for h in heroes})
     return result
 
 
-def predict(weights, unavailable, own, opposite):
+def mass(weights, spent, k):
+    """按五个位置中有几个只有对手能选来分组。两类权重各自求对称多项式。"""
+    left, right = [1.0] + [0.0]*k, [1.0] + [0.0]*k
+    for h, w in weights.items():
+        poly = left if h in spent else right
+        for i in range(k, 0, -1):
+            poly[i] += w * poly[i-1]
+    return [left[i]*right[k-i] for i in range(k+1)]
+
+
+def expected(masses, beta):
+    """未归一化质量乘 exp(β×个数)，先减去最大的指数。"""
+    shift = max(i*beta for i, m in enumerate(masses) if m > 0)
+    terms = [m*math.exp(i*beta-shift) if m else 0 for i, m in enumerate(masses)]
+    return math.fsum(i*t for i, t in enumerate(terms)) / math.fsum(terms)
+
+
+def estimate(samples):
+    """单位正态先验下的正则化极大似然。一阶导数严格递减，二分求唯一零点。"""
+    if not samples:
+        return 0.0
+    observed = sum(count for _, count in samples)
+    high = sum(len(masses)-1 for masses, _ in samples)
+    low = -high
+    for _ in range(56):
+        beta = (low + high) / 2
+        slope = observed - math.fsum(expected(masses, beta) for masses, _ in samples) - beta
+        if slope > 0:
+            low = beta
+        elif slope < 0:
+            high = beta
+        else:
+            return beta
+    return (low + high) / 2
+
+
+def fit(db, batch):
+    verify_public(db, batch)
+    rows = [(g, played, used) for g, played, used, issue in reviewed(db, batch.reference) if not issue]
+    samples = []
+    for match in sorted({g.match for g, _, _ in rows}):
+        base = reference([r for r in rows if r[0].match != match])
+        for g, p, used in rows:
+            if g.match != match or g.number == 1:
+                continue
+            for side in (0, 1):
+                active = {h: w for h, w in base[side].items() if h not in used[1-side]}
+                # 只在参考折内拟合时按有支持的标签数条件化，正式预测始终五名。
+                seen = active.keys() & set(p.bans[side])
+                if seen:
+                    samples.append((mass(active, used[side], len(seen)), len(seen & used[side])))
+    return reference(rows), estimate(samples)
+
+
+def predict(weights, unavailable, spent, beta):
     active = {h: w for h, w in weights.items() if h not in unavailable}
+    multiplier = math.exp(beta)
     return {
         "uniform": distribution(dict.fromkeys(active, 1.0)),
         "frequency": distribution(active),
-        "own": distribution({h: w * (2 if h in own else 1) for h, w in active.items()}),
-        "opposite": distribution({h: w * (2 if h in opposite else 1) for h, w in active.items()}),
+        "depletion": distribution({h: w * multiplier if h in spent else w for h, w in active.items()}),
     }
 
 
-def examples(db, batch):
-    base = reference(db, batch)
-    history = defaultdict(set)
+def examples(db, batch, base, beta):
     for g, played, used in states(db, batch):
         if g.number > 1:
-            # 只读同场已结束各局，换边时跟随战队。两边预测均固定后才能更新历史。
-            for side, team, other in ((0, g.blue, g.red), (1, g.red, g.blue)):
-                forecast = predict(base[side], used[1-side], history[g.match, team], history[g.match, other])
+            for side in (0, 1):
+                forecast = predict(base[side], used[1-side], used[side], beta)
                 yield g, side, forecast, played.bans[side]
-        for team, actions in zip((g.blue, g.red), played.bans, strict=True):
-            history[g.match, team].update(actions)
 
 
 def summary(rows):
@@ -101,11 +148,10 @@ def summary(rows):
         data = {}
         for arm in ARMS:
             data[arm] = interval((r["match"], r[arm][metric]) for r in rows)
-        for label, control in (("gain", "frequency"), ("over_opposite", "opposite")):
-            data[label] = interval((r["match"], r[control][metric] - r["own"][metric]) for r in rows
-                                   if r["own"][metric] is not None)
-        by_window = interval((r["window"], r["frequency"][metric] - r["own"][metric]) for r in rows
-                             if r["own"][metric] is not None)
+        pairs = [(r["match"], r["window"], r["frequency"][metric] - r["depletion"][metric]) for r in rows
+                 if r["depletion"][metric] is not None]
+        data["gain"] = interval((mid, change) for mid, _, change in pairs)
+        by_window = interval((w, change) for _, w, change in pairs)
         by_window["windows"] = by_window.pop("series")
         data["gain_windows"] = by_window
         result[metric] = data
@@ -115,16 +161,18 @@ def summary(rows):
 def evaluate(db, split):
     batches = cohorts(db, split)
     audit.verify_evidence(db, batches)
-    rows = []
+    rows, effects = [], {}
     for b in batches:
-        for g, camp, forecast, actual in examples(db, b):
+        base, beta = fit(db, b)
+        effects[b.key] = math.exp(beta)
+        for g, camp, forecast, actual in examples(db, b, base, beta):
             row = {"game": g.id, "match": g.match, "number": g.number, "camp": camp, "window": b.key,
                    "group": g.group, "league": b.league, "missed": len(set(actual)-forecast["frequency"].weights.keys())}
             for name, law in forecast.items():
                 score, nll = loss(law, actual)
                 row[name] = {"brier": score, "log_loss": nll}
             rows.append(row)
-    return {"split": split, "overall": summary(rows),
+    return {"split": split, "weights": effects, "overall": summary(rows),
             **{"by_"+key: {v: summary([r for r in rows if r[key] == v]) for v in sorted({r[key] for r in rows})}
                for key in ("league", "group", "number")}, "sides": rows}
 

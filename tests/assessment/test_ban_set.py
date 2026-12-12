@@ -39,20 +39,37 @@ def test_unknown_heroes_are_never_omitted_from_brier():
         study.loss(law, "abcda")
 
 
-def test_history_is_by_team_and_only_the_previous_games_change_ban_propensity():
+def test_estimator_and_probability_mass_agree_with_small_exact_examples():
+    weights = {str(h): h for h in range(1, 9)}
+    spent = {"1", "2", "3"}
+    masses = study.mass(weights, spent, 5)
+    for beta in (-1, 0, 0.5):
+        law = study.predict(weights, set(), spent, beta)["depletion"]
+        assert study.expected(masses, beta) == pytest.approx(sum(law.inclusion[h] for h in spent))
+    assert study.estimate([]) == 0
+    assert study.estimate([([1, 2, 1], 1)]) == 0
+    assert study.estimate([([1, 2, 1], 0)]) < 0 < study.estimate([([1, 2, 1], 2)])
+    assert study.expected([0, 1, 0], 2000) == 1
+
+
+def test_pressure_is_based_on_the_correct_team_and_does_not_see_the_target_game(monkeypatch):
     with closing(connect()) as db:
         b = cohorts(db, "development")[0]
-        before, now = list(states(db, b))[:2]
-        g, action, _ = before
-        tasks = list(study.examples(db, b))
-        for game, side, pred, actual in tasks[:2]:
-            assert game.number == 2 and game.match == g.match and now[0] == game
-            assert actual == now[1].bans[side]
-            assert not set(pred["own"].weights) & now[2][1-side]
-            last_camp = (g.blue, g.red).index((game.blue, game.red)[side])
-            for h, w in pred["frequency"].weights.items():
-                assert pred["own"].weights[h] == w * (2 if h in action.bans[last_camp] else 1)
-                assert pred["opposite"].weights[h] == w * (2 if h in action.bans[1-last_camp] else 1)
+        base, beta = study.fit(db, b)
+        game, played, used = list(states(db, b))[1]
+        altered = type(played)(played.picks, played.bans[::-1])
+        for board in (played, altered):
+            monkeypatch.setattr(study, "states", lambda *_: [(game, board, used)])
+            items = list(study.examples(db, b, base, beta))
+            for g, side, pred, actual in items:
+                assert g.number == 2 and actual == board.bans[side]
+                assert not set(pred["frequency"].weights) & used[1-side]
+                for h, w in pred["frequency"].weights.items():
+                    assert pred["depletion"].weights[h] == w * (math.exp(beta) if h in used[side] else 1)
+            if board is played:
+                original = items
+            else:
+                assert [t[2] for t in original] == [t[2] for t in items]
 
 
 def test_observations_and_complete_support_are_counted_separately():
@@ -63,3 +80,22 @@ def test_observations_and_complete_support_are_counted_separately():
     assert x["brier"]["gain"]["series"] == 32 and x["brier"]["gain_windows"]["windows"] == 7
     assert x["brier"]["gain"]["n"] == 194
     assert x["log_loss"]["gain"]["n"] == sum(r["missed"] == 0 for r in scores["sides"]) == 181
+
+
+def test_fit_uses_no_target_and_holds_out_whole_reference_series(monkeypatch):
+    calls = []
+    original = study.reference
+
+    def log(rows):
+        calls.append({g.id for g, _, _ in rows})
+        return original(rows)
+
+    monkeypatch.setattr(study, "reference", log)
+    with closing(connect()) as db:
+        batch, = cohorts(db, "finals")
+        _, beta = study.fit(db, batch)
+    ids = {g.id for g in batch.reference}
+    assert math.isfinite(beta) and calls[-1] == ids
+    assert calls[:-1] == [{g.id for g in batch.reference if g.match != mid}
+                          for mid in sorted({g.match for g in batch.reference})]
+    assert not any(g.id in group for group in calls for g in batch.target)
