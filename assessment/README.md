@@ -355,3 +355,9 @@ uv run --locked python -m assessment.list_search --split finals --ban ban-finals
 ### 留出整场后重新打分
 
 实验 46 用 `uv run --locked python -m assessment.peer_search --split finals` 检查末禁和第四选的效果是否依赖原先的计数，另支持 `development` 和 `replication`。先用每题对应参考期的计数确定热度、Rollout、UCT 和精确解的首手。精确解并列取参考出场次数更多者，再按 ID。冻结选择后，用同一目标窗口中排除当前整个系列赛的其余局次更换评价权重。在同样的可行树上重新枚举每个首手的回复，允许对手改变策略。逐题相对事后最优保证值求差，再除以计数局数。没有其他场次或首手涉及无解边界时分别报告，不比较分数。
+
+## Phase 7　全局 BP 资源
+
+`uv run --locked python -m assessment.resources --split finals` 按战队跟踪本场之前各局的 Pick。可改用 `development`、`replication`。指标在每局开始时计算，包括本局，按 BO5 最多打满五局预留。不使用当局结果或实际系列赛结束局数。多形态英雄可用分路取并集，选用后所有形态消耗。分组沿用当轮，`seen` 只统计当前五人中有多少在参考期同队出现过。
+
+实验 47 用二分匹配的 Hall 条件核对容量。若还需打 k 局，对五条分路的每个非空子集 S，至少需要 k × |S| 名能占用其中任一位置的不同英雄。五路共 31 个子集，直接枚举即可，无需求解器依赖。容量是能满足这一条件的最大整数局数，`slack` 是所有子集中最小的英雄数减需求数。该静态检查忽略未来对手的禁抢、选手个人限制和出场强弱，不能用作阵容质量评分。
